@@ -98,4 +98,7 @@ worker.onmessage = ({ data }) => {
   if (data.id !== job) return; $('find').disabled = !shape; results = data.results.map(r => ({ ...r, drawing: data.drawing })); $('others').replaceChildren(...results.map(thumb)); $('more').hidden = !results.length;
   wanted = ''; results.length ? show(results[0]) : say('Nothing found', 'Try turning on more kinds of places.');
 };
-new ResizeObserver(paint).observe(board); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
+const recolour = choice => { $('theme').textContent = window.setTheme(choice) ? 'Light theme' : 'Dark theme'; paint(); };          // setTheme is in index.html, so that it runs first
+$('theme').onclick = () => recolour(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => recolour()); addEventListener('storage', () => recolour()); addEventListener('pageshow', e => e.persisted && recolour()); recolour();
+new ResizeObserver(paint).observe(board);
