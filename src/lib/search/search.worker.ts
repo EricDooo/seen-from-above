@@ -10,7 +10,7 @@ export type SearchCall =
 
 export type SearchMessage =
   | { type: 'progress'; percent: number }
-  | { type: 'loaded'; outlineCount: number }
+  | { type: 'loaded' }
   /** `found` is null if a newer search took over. */
   | { type: 'answer'; id: number; found: Found | null }
   | { type: 'failed'; reason: string }
@@ -26,7 +26,7 @@ onmessage = ({ data }: MessageEvent<SearchCall>) => {
 
 async function load(threads: MessagePort[]) {
   search = await PlaceSearch.load(threads, (percent) => tell({ type: 'progress', percent }))
-  tell({ type: 'loaded', outlineCount: search.outlineCount })
+  tell({ type: 'loaded' })
 }
 
 async function find({ id, polygon, kinds, askedFor }: Extract<SearchCall, { type: 'find' }>) {

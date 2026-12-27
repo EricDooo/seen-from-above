@@ -48,12 +48,8 @@ export class PlaceSearch {
     return new PlaceSearch(new Catalogue(places, packed.kinds, namesFile), searchers)
   }
 
-  get outlineCount(): number {
-    return this.catalogue.count
-  }
-
   /**
-   * `askedFor` is the id of a place to put first, whether or not it is among the closest.
+   * `askedFor` is the id of a place to put first, however close it is, as long as its kind is wanted.
    * Returns null if a newer search has started in the meantime.
    */
   async find(polygon: Point[], kinds: Kind[], askedFor: string | null): Promise<Found | null> {
@@ -67,7 +63,8 @@ export class PlaceSearch {
       drawing,
       kinds: kinds.map((kind) => KINDS.findIndex(({ id }) => id === kind)),
     }
-    const matches = await runFunnel(this.searchers, request, this.locate(askedFor), overtaken)
+    const always = this.locate(askedFor, kinds)
+    const matches = await runFunnel(this.searchers, request, always, overtaken)
     if (!matches) return null
 
     const places = matches.map(({ searcher, outline, points, ...fit }) => ({
@@ -79,9 +76,9 @@ export class PlaceSearch {
   }
 
   /** Which searcher has a place, and where. The outlines were dealt out like cards. */
-  private locate(id: string | null): Location | null {
+  private locate(id: string | null, kinds: Kind[]): Location | null {
     const index = id ? this.catalogue.indexOf(id) : -1
-    if (index < 0) return null
+    if (index < 0 || !kinds.includes(this.catalogue.describe(index).kind)) return null
     const threads = this.searchers.length
     return { searcher: index % threads, outline: Math.floor(index / threads) }
   }

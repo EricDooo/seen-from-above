@@ -3,27 +3,21 @@
   import { BOARD } from '../drawing/region.ts'
   import { followStroke, isClosed, MASK_SIZE } from '../drawing/strokes.ts'
   import type { Point } from '../geometry.ts'
-  import { theme } from '../theme.svelte.ts'
 
   let { drawing }: { drawing: Drawing } = $props()
 
-  const PEN_WIDTH = 6
+  const PEN_WIDTH = 7
 
   let canvas: HTMLCanvasElement
   let width = $state(0)
 
-  /** Where the board is on the screen. */
-  export const box = () => canvas.getBoundingClientRect()
-
   $effect(() => {
-    void theme.current // the colour of the drawing depends on it
     if (width) paint(canvas.getContext('2d')!)
   })
 
   function paint(context: CanvasRenderingContext2D) {
     const sharpness = Math.min(devicePixelRatio || 1, 2)
     canvas.width = canvas.height = Math.round(width * sharpness)
-    if (drawing.isReadyMade) return // the paper starts out empty, and the first line replaces the ready-made shape
     const scale = canvas.width / BOARD
     context.scale(scale, scale)
     context.lineCap = context.lineJoin = 'round'
@@ -94,7 +88,7 @@
 <div class="board" bind:clientWidth={width}>
   <canvas
     bind:this={canvas}
-    aria-label="Drawing paper. Use the ready-made shapes below if you can't draw here."
+    aria-label="Stamp to draw on. Pick a ready-made outline if you can't draw here."
     {onpointerdown}
     {onpointermove}
     onpointerup={() => drawing.endStroke()}
@@ -103,20 +97,9 @@
 </div>
 
 <style>
-  /* Marks in the corners, as on the edge of an aerial photo. */
   .board {
-    --mark: linear-gradient(var(--soft), var(--soft)) no-repeat;
     position: relative;
     aspect-ratio: 1;
-    background:
-      var(--mark) 0 0 / 22px 2px,
-      var(--mark) 0 0 / 2px 22px,
-      var(--mark) 100% 0 / 22px 2px,
-      var(--mark) 100% 0 / 2px 22px,
-      var(--mark) 0 100% / 22px 2px,
-      var(--mark) 0 100% / 2px 22px,
-      var(--mark) 100% 100% / 22px 2px,
-      var(--mark) 100% 100% / 2px 22px;
   }
 
   canvas {

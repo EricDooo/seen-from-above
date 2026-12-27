@@ -13,17 +13,18 @@ interface Search {
 
 /** Finds places that look like a drawing, and remembers what was found and which place is showing. */
 export class Finder {
-  /** The two lines under the photo while there is no place to describe. */
+  /** Shown while there is no postcard. */
   message = $state.raw({ title: 'Loading outlines…', detail: '' })
   isSearching = $state(false)
   kinds = $state.raw<Kind[]>([...ALL_KINDS])
 
   /** The places found, best first. */
   places = $state.raw<Place[]>([])
-  /** The one showing, or null during a search. */
+  /** The one showing. It stays until the next search has an answer. */
   place = $state.raw<Place | null>(null)
   /** The drawing the places were compared with: x, y pairs, with an area of 1. */
   drawing = $state.raw<Float32Array>(new Float32Array())
+  /** The search that `places` came from. */
   lastSearch = $state.raw<Search | null>(null)
 
   private search = $state.raw<SearchClient | null>(null)
@@ -52,8 +53,6 @@ export class Finder {
     if (!this.search) return
     const kinds = [...this.kinds]
     this.isSearching = true
-    this.lastSearch = { drawing: name ?? polygon, kinds }
-    this.say('Searching…', `Comparing ${this.search.outlineCount.toLocaleString()} outlines`)
 
     try {
       const found = await this.search.find(polygon, kinds, askedFor)
@@ -61,8 +60,9 @@ export class Finder {
       this.isSearching = false
       this.drawing = found.drawing
       this.places = found.places
+      this.lastSearch = { drawing: name ?? polygon, kinds }
       if (found.places.length) this.select(found.places[0])
-      else this.say('Nothing found', 'Try turning on more kinds of places.')
+      else this.say('Nothing found', 'Try more types of places.')
     } catch (error) {
       console.error(error)
       this.isSearching = false
@@ -70,7 +70,7 @@ export class Finder {
     }
   }
 
-  /** Shows a message in place of the details of a place. */
+  /** Shows a message in place of a postcard. */
   say(title: string, detail: string) {
     this.place = null
     this.message = { title, detail }
@@ -81,10 +81,17 @@ export class Finder {
     this.place = { ...place }
   }
 
-  /** Turns a kind on or off. The last one stays on. */
+  readonly hasAllKinds = $derived(this.kinds.length === ALL_KINDS.length)
+
+  /** Picks a kind, or drops it again. The first one picked replaces "all", and without any it is all again. */
   toggleKind(kind: Kind) {
-    const others = this.kinds.filter((k) => k !== kind)
-    if (others.length === this.kinds.length) this.kinds = [...this.kinds, kind]
-    else if (others.length) this.kinds = others
+    if (this.hasAllKinds) this.kinds = [kind]
+    else if (!this.kinds.includes(kind)) this.kinds = [...this.kinds, kind]
+    else if (this.kinds.length > 1) this.kinds = this.kinds.filter((k) => k !== kind)
+    else this.chooseAllKinds()
+  }
+
+  chooseAllKinds() {
+    this.kinds = [...ALL_KINDS]
   }
 }

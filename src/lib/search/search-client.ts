@@ -11,8 +11,6 @@ const MOST_THREADS = 8
  * The page starts the threads too, because not every browser lets one worker start another.
  */
 export class SearchClient {
-  outlineCount = 0
-
   private readonly workers: Worker[] = []
   private readonly searchWorker: Worker
   private readonly loaded = Promise.withResolvers<void>()
@@ -37,7 +35,7 @@ export class SearchClient {
   }
 
   /**
-   * `askedFor` is the id of a place to put first, whether or not it is among the closest.
+   * `askedFor` is the id of a place to put first, however close it is, as long as its kind is wanted.
    * Settles with null if a newer search took over.
    */
   find(polygon: Point[], kinds: Kind[], askedFor: string | null): Promise<Found | null> {
@@ -60,7 +58,6 @@ export class SearchClient {
     if (message.type === 'progress') {
       this.onProgress(message.percent)
     } else if (message.type === 'loaded') {
-      this.outlineCount = message.outlineCount
       this.loaded.resolve()
     } else if (message.type === 'answer') {
       this.questions.get(message.id)?.resolve(message.found)

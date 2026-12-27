@@ -22,6 +22,8 @@
     flex: none;
     width: 2.75rem;
     padding: 0;
+    color: inherit;
+    background: none;
   }
 
   svg {

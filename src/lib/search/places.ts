@@ -1,4 +1,4 @@
-import { KINDS, type Kind } from '../kinds.ts'
+import { groupOf, KINDS, type Kind } from '../kinds.ts'
 import type { Fit } from './compare.ts'
 import type { PackedOutlines, PlaceColumns } from './outlines.ts'
 
@@ -42,10 +42,6 @@ export class Catalogue {
     private readonly names: NamesFile,
   ) {}
 
-  get count(): number {
-    return this.names.count
-  }
-
   /** The position of `way/123`, or -1 if it isn't in the data. */
   indexOf(id: string): number {
     const [type, number] = id.split('/')
@@ -69,16 +65,18 @@ export class Catalogue {
 
 const placeId = (osm: number) => (osm < 0 ? `relation/${-osm}` : `way/${osm}`)
 
-/** Which matches to show: the one asked for, the closest, the closest of each other kind, then the next closest. */
+/** Which matches to show: the one asked for, the closest, the closest of each other group, then the next closest. */
 export function choosePlaces<T extends { kind: Kind; id: string }>(
   closestFirst: T[],
   askedFor: string | null,
   most: number,
 ): T[] {
   const asked = closestFirst.filter((place) => place.id === askedFor)
-  const closestOfEachKind = KINDS.flatMap(
-    (kind) => closestFirst.find((place) => place.kind === kind.id) ?? [],
-  )
-  const inOrder = [...asked, ...closestFirst.slice(0, 1), ...closestOfEachKind, ...closestFirst]
+  const closestOfEachGroup = new Map<string, T>()
+  for (const place of closestFirst) {
+    const group = groupOf(place.kind)
+    if (!closestOfEachGroup.has(group)) closestOfEachGroup.set(group, place)
+  }
+  const inOrder = [...asked, ...closestOfEachGroup.values(), ...closestFirst]
   return [...new Set(inOrder)].slice(0, most)
 }

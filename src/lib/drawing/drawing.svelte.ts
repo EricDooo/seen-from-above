@@ -4,8 +4,8 @@ import { maskFromRegion, traceOutline } from './mask.ts'
 import type { Region } from './region.ts'
 import { MASK_SIZE, outlineOfStrokes, type Stroke } from './strokes.ts'
 
-/** Drawings that cover less of the board than this are too small to match. */
-const SMALLEST_SHARE = 0.008
+/** Drawings that cover less of the board than this are too small to match, such as an accidental tap. */
+const SMALLEST_SHARE = 0.012
 
 /** What is on the drawing board: either lines drawn by hand, or a ready-made shape. */
 export class Drawing {

@@ -1,26 +1,18 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount } from 'svelte'
   import { SatelliteMap } from '../satellite/map.ts'
-  import type { ScreenPlacement } from '../satellite/placement.ts'
   import type { Place } from '../search/places.ts'
 
   interface Props {
     place: Place | null
     /** The drawing the place was found with: x, y pairs, with an area of 1. */
     drawing: Float32Array
-    /** Where on the tracing paper it was drawn. Null if it wasn't drawn just now. */
-    drawnAt: ScreenPlacement | null
     /** Whether the drawing stays on top of the photo. */
     keepDrawing: boolean
-    /** Whether the tracing paper lies on it. */
-    isCovered: boolean
+    /** The share of the height that a greeting lies over, from the bottom up. */
+    covered: number
   }
-  let { place, drawing, drawnAt, keepDrawing, isCovered }: Props = $props()
-
-  /** The words over the photo: a list on the right, or on a phone everything at the bottom. */
-  const COVERED = { right: 248, bottom: 0 }
-  const COVERED_ON_PHONE = { right: 0, bottom: 250 }
-  const PHONE_WIDTH = 760
+  let { place, drawing, keepDrawing, covered }: Props = $props()
 
   let canvas: HTMLCanvasElement
   let map = $state.raw<SatelliteMap | null>(null)
@@ -32,17 +24,13 @@
     return () => created.destroy()
   })
   $effect(() => {
-    if (!place) return
-    const covered = innerWidth > PHONE_WIDTH ? COVERED : COVERED_ON_PHONE
-    const from = untrack(() => drawnAt)
-    map?.show(place, drawing, from, covered)
+    if (place) map?.show(place, drawing, covered)
   })
   $effect(() => map?.keepDrawing(keepDrawing))
-  $effect(() => map?.hideOutline(isCovered))
 </script>
 
 <canvas bind:this={canvas} aria-label="Satellite photo of the matching place"></canvas>
-<div class="controls" hidden={isCovered}>
+<div class="controls">
   <svg viewBox="-12 -12 24 24" width="28" role="img" aria-label="North arrow">
     <g transform="rotate({(turn * 180) / Math.PI})">
       <path d="M0-11l5 9h-10z" />
@@ -68,24 +56,29 @@
     cursor: grabbing;
   }
 
+  /* Only there when you point at the photo. On a phone, two fingers do the same. */
   .controls {
     position: absolute;
-    right: calc(var(--list) + 1rem);
-    bottom: calc(var(--strip) + 1.25rem);
-    z-index: 1;
+    top: 0.75rem;
+    left: 0.75rem;
     display: grid;
     gap: 1px;
     justify-items: center;
+    opacity: 0;
+    transition: opacity 0.15s;
   }
 
-  .controls[hidden] {
-    display: none;
+  canvas:hover + .controls,
+  .controls:hover,
+  .controls:focus-within {
+    opacity: 1;
   }
 
   svg {
-    margin-bottom: 0.6rem;
-    fill: var(--on-photo);
-    filter: drop-shadow(0 0 3px var(--night));
+    order: 1;
+    margin-top: 0.5rem;
+    fill: #fff;
+    filter: drop-shadow(0 0 3px #000);
   }
 
   text {
@@ -94,23 +87,29 @@
   }
 
   button {
-    width: 2.75rem;
+    width: 2.25rem;
+    min-height: 2.25rem;
     padding: 0;
-    color: var(--on-photo);
-    background: rgb(11 18 32 / 0.8);
+    color: #fff;
+    background: rgb(10 25 30 / 0.75);
     border-radius: 0;
-    font-size: 1.35rem;
+    font-size: 1.3rem;
   }
 
   button:hover:not(:disabled) {
-    background: var(--night);
+    background: rgb(10 25 30);
   }
 
-  @media (max-width: 760px) {
+  @media (hover: none) {
     .controls {
-      top: 4rem;
-      right: 1rem;
-      bottom: auto;
+      display: none;
+    }
+  }
+
+  /* Swiping up or down over the photo moves the page there. */
+  @media (max-width: 860px) {
+    canvas {
+      touch-action: pan-y;
     }
   }
 </style>

@@ -1,6 +1,6 @@
 """Builds the two files the website loads, data/shapes.bin and data/names.bin, from raw OpenStreetMap outlines.
 
-Usage: python tools/build_data.py <folder with castle, famous, bunker and towns .tsv.gz>
+Usage: python tools/build_data.py <folder with castle, famous, bunker, labels and towns .tsv.gz>
 
 raw/sample.jsonl.gz is always added. raw/useful.txt.gz lists the outlines that came closest to 420 emoji, symbol
 and letter shapes, and those are always kept.
@@ -23,7 +23,46 @@ import numpy as np
 POINTS = 48
 OUTLINES_ON_SITE = 300_000
 
-KINDS = ['building', 'swimming_pool', 'bunker', 'park', 'castle']  # in the order of src/lib/kinds.ts
+# What each kind of building is labelled as in OpenStreetMap. A building with several labels is the first that fits,
+# so a church with a museum in it is a church.
+BUILDING_LABELS = [
+    ('station', 'train_station railway_station station halt bus_station ferry_terminal'),
+    ('stadium', 'stadium sports_centre sports_hall ice_rink grandstand riding_hall arena velodrome water_park'),
+    ('temple', 'muslim jewish buddhist hindu shinto taoist sikh jain chinese_folk confucian caodaism bahai'),
+    ('church', 'christian church chapel cathedral basilica monastery convent abbey priory wayside_shrine wayside_chapel'),
+    ('temple', 'mosque synagogue temple shrine pagoda'),
+    ('school', 'school university college kindergarten music_school research_institute'),
+    (
+        'tower',
+        'tower water_tower bell_tower communications_tower lighthouse windmill watermill city_gate gatehouse '
+        'observatory',
+    ),
+    (
+        'museum',
+        'museum gallery theatre arts_centre cinema library aquarium planetarium concert_hall exhibition_centre '
+        'conference_centre events_venue',
+    ),
+    (
+        'public',
+        'townhall courthouse hospital police fire_station government public public_building civic post_office '
+        'community_centre social_facility prison clinic embassy',
+    ),
+    (
+        'home',
+        'house apartments residential detached semidetached_house terrace villa mansion palace manor dormitory farm '
+        'farmhouse barn hut cabin bungalow alpine_hut',
+    ),
+    (
+        'work',
+        'office commercial retail hotel hostel guest_house supermarket mall bank warehouse industrial factory works '
+        'shop restaurant cafe pub casino marketplace brewery studio',
+    ),
+]
+
+# In the order of src/lib/kinds.ts.
+KINDS = ['church', 'temple', 'castle', 'home', 'museum', 'school', 'station', 'stadium', 'tower', 'public', 'work']
+KINDS += ['building', 'bunker', 'park', 'swimming_pool']
+SAMPLED = ['building', 'swimming_pool', 'park']  # smaller sets for a few cities
 WORLDWIDE = ['castle', 'famous', 'bunker']  # one download each; "famous" holds buildings with a Wikipedia page
 LINES_PER_JOB = 4000
 
@@ -46,15 +85,11 @@ class Outline(NamedTuple):
 
 
 class Place(NamedTuple):
-    source: str  # one of WORLDWIDE or KINDS
+    source: str  # one of WORLDWIDE or SAMPLED
     osm: int  # OpenStreetMap number, negative for a relation
     name: str
     wikipedia: str
     outline: Outline
-
-    @property
-    def kind(self):
-        return 'building' if self.source == 'famous' else self.source
 
 
 def main(folder):
@@ -69,7 +104,7 @@ def main(folder):
     places, alike = drop_repeats(sets)
     chosen = choose(places, alike, useful)
     print(f'{len(places)} outlines after dropping repeats and plain rectangles, {len(chosen)} kept')
-    write_files(chosen, nearest_towns(folder, chosen))
+    write_files(chosen, find_kinds(folder, chosen), nearest_towns(folder, chosen))
 
 
 # Reading
@@ -106,25 +141,32 @@ def read_lines(job):
         values = dict(zip(columns, line.rstrip('\n').split('\t')))
         ring = biggest_ring(values.get('?g', ''))
         outline = make_outline(ring) if ring is not None else None
-        address = re.search(r'/(way|relation)/(\d+)', values['?s'])
-        if outline and address:
-            osm = int(address[2]) if address[1] == 'way' else -int(address[2])
+        osm = osm_number(values['?s'])
+        if outline and osm:
             name = unquote(values.get('?en', '')) or unquote(values.get('?name', ''))
             places.append(Place(source, osm, name, unquote(values.get('?w', '')), outline))
     return places
 
 
+def osm_number(address):
+    """The number in an address such as <https://www.openstreetmap.org/way/123>, negative for a relation."""
+    match = re.search(r'/(way|relation)/(\d+)', address)
+    if not match:
+        return None
+    return int(match[2]) if match[1] == 'way' else -int(match[2])
+
+
 def read_sample():
-    """The smaller sets for a few cities, one list for each kind. Bunkers are left out: those are worldwide now."""
+    """The smaller sets for a few cities, one list for each kind. Its bunkers are left out: those are worldwide now."""
     places = {}
     for line in read_text('raw/sample.jsonl.gz').splitlines():
         kind, _, osm, name, ring = json.loads(line)
-        if kind == 'bunker' or kind not in KINDS:
+        if kind not in SAMPLED:
             continue
         outline = make_outline(np.array(ring, float))
         if outline:
             places[osm] = Place(kind, osm, name, '', outline)
-    return [[place for place in places.values() if place.source == kind] for kind in KINDS]
+    return [[place for place in places.values() if place.source == kind] for kind in SAMPLED]
 
 
 def biggest_ring(geometry):
@@ -273,6 +315,28 @@ def choose(places, alike, useful):
     return [places[i] for i in np.sort(np.argsort(order)[:OUTLINES_ON_SITE])]
 
 
+# Kinds
+
+
+def find_kinds(folder, places):
+    """What each place is, one of KINDS."""
+    labels = {}
+    for line in read_text(folder / 'labels.tsv.gz').splitlines()[1:]:
+        address, words = line.split('\t')
+        labels[osm_number(address)] = set(words.split())
+    return [
+        building_kind(labels.get(place.osm, set())) if place.source in ('famous', 'building') else place.source
+        for place in places
+    ]
+
+
+def building_kind(labels):
+    for kind, fitting in BUILDING_LABELS:
+        if not labels.isdisjoint(fitting.split()):
+            return kind
+    return 'building'
+
+
 # Towns
 
 
@@ -309,7 +373,7 @@ def on_globe(positions):
 # Writing
 
 
-def write_files(places, towns):
+def write_files(places, kinds, towns):
     names, name_numbers = number_texts([place.name for place in places])
     wikis, wiki_numbers = number_texts([place.wikipedia for place in places])
     town_names, town_numbers = number_texts(towns)
@@ -326,7 +390,7 @@ def write_files(places, towns):
         column(name_numbers, 'u4'),
         column(wiki_numbers, 'u4'),
         column(town_numbers, 'u2'),
-        column((KINDS.index(place.kind) for place in places), 'u1'),
+        column(map(KINDS.index, kinds), 'u1'),
         bends(column((place.outline.points for place in places), int)),
     ]
     details = {

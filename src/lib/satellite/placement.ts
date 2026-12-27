@@ -1,4 +1,4 @@
-import { areaAndCentre, type Point } from '../geometry.ts'
+import type { Point } from '../geometry.ts'
 import type { Place } from '../search/places.ts'
 import { onScreen, pixelsPerMetre, type View } from './view.ts'
 
@@ -11,25 +11,6 @@ export interface ScreenPlacement {
   scale: number
   /** Radians, clockwise. */
   turn: number
-}
-
-type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
-
-/** Where on the photo a drawing was made. The outline is on a square board of `boardSize`, shown as `paper`. */
-export function placementOnPaper(
-  outline: Point[],
-  boardSize: number,
-  paper: Box,
-  photo: Box,
-): ScreenPlacement {
-  const { area, centre } = areaAndCentre(outline)
-  const scale = paper.width / boardSize
-  return {
-    x: paper.left + (centre[0] + 0.5) * scale - (photo.left + photo.width / 2),
-    y: paper.top + (centre[1] + 0.5) * scale - (photo.top + photo.height / 2),
-    scale: Math.sqrt(area) * scale,
-    turn: 0,
-  }
 }
 
 /** How a drawing lies on top of the place it matches. */
@@ -45,21 +26,6 @@ export function placementOnPlace(place: Place, position: Point, view: View): Scr
     y: placeY - shiftY,
     scale,
     turn: Math.atan2(Math.sin(turn), Math.cos(turn)), // the short way round
-  }
-}
-
-/** Part of the way from one placement to another, from 0 to 1. */
-export function between(
-  from: ScreenPlacement,
-  to: ScreenPlacement,
-  progress: number,
-): ScreenPlacement {
-  const mix = (a: number, b: number) => a + (b - a) * progress
-  return {
-    x: mix(from.x, to.x),
-    y: mix(from.y, to.y),
-    scale: mix(from.scale, to.scale),
-    turn: mix(from.turn, to.turn),
   }
 }
 

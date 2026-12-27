@@ -1,30 +1,27 @@
-/* Colours and the look of the basic elements. Everything else is in the components. */
+/* Colours and the look of the basic elements. Everything else is in the components, and in postcards/designs.css. */
 
-/* The bar and the tracing paper follow the theme. Words on the photo are always light, since the photo is dark. */
 :root {
-  --paper: #ffffff;
-  --ink: #17233b;
-  --soft: #56647d;
-  --rule: #d3dbe7;
-  /* Your drawing, and the button that starts one. The magenta of flight charts, which no roof or lawn has. */
-  --draw: #d3136b;
-  --on-draw: #ffffff;
-
-  --night: #0b1220;
-  --on-photo: #ffffff;
-  --on-photo-soft: #d5deea;
-  /* The outline of the real place. */
-  --found: #ffea4d;
+  --table: #0c7f7a;
+  --side: #0a625e;
+  --button: #ffffff;
+  --on-button: #0a5552;
+  --accent: #ffd23f;
+  --on-accent: #3a2a00;
+  --stamp-red: #e0301e;
+  /* The panel for reading an article. */
+  --page: #ffffff;
+  --on-page: #1d2b2a;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --paper: #121a2a;
-  --ink: #eef3fb;
-  --soft: #9fafc8;
-  --rule: #2c3a54;
-  --draw: #ff6bab;
-  --on-draw: #22040f;
+  --table: #10292d;
+  --side: #0a1c20;
+  --button: #24474c;
+  --on-button: #ffffff;
+  --stamp-red: #c92a19;
+  --page: #101418;
+  --on-page: #eaf1f1;
   color-scheme: dark;
 }
 
@@ -34,12 +31,18 @@
 
 body {
   margin: 0;
-  color: var(--ink);
-  background: var(--night);
+  color: #fff;
+  background: var(--table);
   font:
-    15px/1.4 B612,
+    700 15px/1.4 Nunito,
     system-ui,
     sans-serif;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
 }
 
 a {
@@ -47,11 +50,12 @@ a {
   text-underline-offset: 0.2em;
 }
 
-button {
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  color: var(--ink);
-  background: var(--paper);
+button,
+.button {
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  color: var(--on-button);
+  background: var(--button);
   border: 0;
   border-radius: 4px;
   font: inherit;
@@ -59,27 +63,31 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 12%, var(--paper));
+button:hover:not(:disabled),
+.button:hover {
+  background: color-mix(in srgb, var(--on-button) 14%, var(--button));
 }
 
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: default;
 }
 
-button.main {
-  color: var(--on-draw);
-  background: var(--draw);
-  font-weight: 700;
-}
-
-button.main:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 18%, var(--draw));
-}
-
 :focus-visible {
-  outline: 3px solid var(--found);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
-  box-shadow: 0 0 0 2px var(--night);
+}
+
+/* Holes along the edges, as on a stamp. Give it a --hole that fits a whole number of times. */
+.perforated {
+  mask:
+    linear-gradient(#000 0 0) center / calc(100% - var(--hole)) calc(100% - var(--hole)) no-repeat,
+    radial-gradient(circle calc(var(--hole) * 0.3), #0000 94%, #000) calc(var(--hole) / -2)
+      calc(var(--hole) / -2) / var(--hole) var(--hole);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }

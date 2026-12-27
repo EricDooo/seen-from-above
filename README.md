@@ -1,6 +1,6 @@
 # Seen from Above
 
-Draw something and find the real building, castle, swimming pool, golf bunker or park shaped like it, seen from above.
+Draw a stamp, and a postcard arrives from the real building, castle, swimming pool, golf bunker or park shaped like it, seen from above.
 
 Lives at https://ericdoo.com/seenfromabove/. Made with SvelteKit and TypeScript.
 
@@ -26,14 +26,18 @@ Everything runs in the browser, and drawings are never sent anywhere. SvelteKit 
 2. **Search** (`src/lib/search/`): the 300,000 outlines are shared out over up to eight threads. `funnel.ts` is the place to start reading: a quick look at every outline (`quick-look.ts`), then closer and closer looks at fewer of them (`compare.ts`). A search takes about 0.15 seconds on a laptop. The page only talks to `search-client.ts`; everything else runs in workers, so the page never freezes.
 3. **Satellite photo** (`src/lib/satellite/`): `map.ts` flies down to the place and outlines it. The map and the photo can be several metres apart, so `align.ts` shifts the outline onto the photo when the photo is clear enough.
 
-The page is one screen: the photo fills it, and `TracingPaper.svelte` lies on top of the photo while you draw. When a place is found, the drawing glides from the paper onto the place (`placement.ts` works out where it is). The page is `src/routes/+page.svelte`, its parts are in `src/lib/components/`, and `finder.svelte.ts` holds what was searched for and found.
+The page is `src/routes/+page.svelte`, its parts are in `src/lib/components/`, and `finder.svelte.ts` holds what was searched for and found.
 
-- **Photo limit:** Esri allows a limited number of photo tiles a month, so `flight.ts` loads only what the frame shows, at every third zoom level on the way down: about 60 tiles for each place on a laptop screen. A test checks this.
+- **Postcards** (`src/lib/postcards/`): every place has one of eight designs, picked by its OpenStreetMap number so that it never changes. To add one, add a line to `designs.ts` and a block to `designs.css`.
+- **Types of places** (`kinds.ts`): the same list is in `tools/build_data.py`, which decides from OpenStreetMap's labels which building is a church, a station and so on.
+- **Wikipedia** (`wikipedia.ts`): articles are fetched only when someone clicks "Read about it", in English if there is one. They come from Wikipedia's service for reading apps, because it has announced a rule that would stop other sites from showing its normal pages in a frame.
+
+- **Photo limit:** Esri allows a limited number of photo tiles a month, so `flight.ts` loads only what the frame shows, at every third zoom level on the way down, and the small postcards load theirs once they are scrolled into sight: about 40 tiles for each search on a laptop screen. A test checks the flight.
 - **Shared links** hold the drawing after the `#`, which browsers don't send to the server. `sharing.ts` writes and reads them. Old links have to keep working.
 - **Theme:** the choice is saved under the same name as on the rest of ericdoo.com, so they match.
 
 ## Data
 
-Outlines are from OpenStreetMap contributors, under the Open Database License. Buildings with a Wikipedia page, castles, forts and golf bunkers are worldwide. Ordinary buildings (Rome, Las Vegas), pools (Phoenix) and parks (London, New York) are still small samples. The worldwide sets were downloaded on 2026-12-26 through QLever's OpenStreetMap service.
+Outlines and types are from OpenStreetMap contributors, under the Open Database License. Buildings with a Wikipedia page, castles, forts and golf bunkers are worldwide. Ordinary buildings (Rome, Las Vegas), pools (Phoenix) and parks (London, New York) are still small samples. The worldwide sets were downloaded on 2026-12-26 through QLever's OpenStreetMap service, and the labels that tell buildings apart (`labels.tsv.gz`) on 2026-12-27.
 
 The site holds 300,000 of about 959,000 usable outlines. `raw/useful.txt.gz` lists the ones that came closest to 420 emoji, symbol and letter shapes; those are always kept, and the rest is filled up at random with rarer shapes likelier to stay.

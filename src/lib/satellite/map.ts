@@ -5,7 +5,7 @@ import { followGestures } from './gestures.ts'
 import { lineUpWithPhoto } from './line-up.ts'
 import { paintDrawing, paintOutline, paintPhotos, startPainting, type Frame } from './paint.ts'
 import { PhotoStore } from './photos.ts'
-import { between, placementOnPlace, type ScreenPlacement } from './placement.ts'
+import { placementOnPlace } from './placement.ts'
 import {
   mapPosition,
   SHARPEST_LEVEL,
@@ -22,7 +22,7 @@ const CLOSEST_ZOOM = 22
 
 /** How far a place reaches from its middle after landing, as a share of the frame... */
 const PLACE_FILLS = 0.36
-/** ...and at most, as a share of the part that nothing lies over. */
+/** ...and at most, as a share of the part above the greeting. */
 const MOST_OF_CLEAR_PART = 0.42
 /** Set off after this long, even if some photos are still on their way. */
 const LONGEST_WAIT_MS = 1500
@@ -30,22 +30,12 @@ const LONGEST_WAIT_MS = 1500
 /** How strongly the drawing covers the photo: during the flight, and when it is asked to stay. */
 const DRAWING_IN_FLIGHT = 0.75
 const DRAWING_KEPT = 0.55
-/** How long the drawing takes from where it was drawn to where the place is going to be. */
-const GLIDE_MS = 900
 
 /** What is being shown: a place, where the photo shows it, and the drawing it was found with. */
 interface Subject {
   place: Place
   position: Point
   drawing: Float32Array
-  /** Where the drawing was drawn, and when it set off from there. */
-  glide: { from: ScreenPlacement; start: number } | null
-}
-
-/** How much of the photo has words over it, in pixels from the right and from the bottom. */
-export interface Covered {
-  right: number
-  bottom: number
 }
 
 /** A satellite map that flies down to a place, turned to match the drawing, and outlines it. */
@@ -62,8 +52,10 @@ export class SatelliteMap {
   private outlineStrength = 0
   private drawingStrength = 0
   private drawingKept = false
-  private outlineHidden = false
-  private covered: Covered = { right: 0, bottom: 0 }
+  /** How much of the height has a greeting over it, from 0 to 1, from the bottom up. */
+  private covered = 0
+  /** Whether the visitor has dragged or zoomed. If not, the place stays in the middle when the frame changes. */
+  private isMoved = false
 
   /** The newest flight, until the drawing has faded or the visitor takes over. */
   private flight: Flight | null = null
@@ -91,24 +83,20 @@ export class SatelliteMap {
   }
 
   /**
-   * Flies to a place, which lands clear of the `covered` part.
-   * `drawnAt` is where on the photo the drawing was made, if it was made just now.
+   * Flies to a place. `covered` is the share of the height that has a greeting over it, from the bottom up: the place
+   * lands above that.
    */
-  async show(
-    place: Place,
-    drawing: Float32Array,
-    drawnAt: ScreenPlacement | null,
-    covered: Covered,
-  ) {
+  async show(place: Place, drawing: Float32Array, covered: number) {
+    this.resize() // the next postcard can have a photo of another size
     const { width, height } = this.frame
     this.covered = covered
+    this.isMoved = false
     const position = mapPosition(place.longitude, place.latitude)
     const end = this.landingView(place, position)
     const level = Math.min(SHARPEST_LEVEL, Math.round(end.zoom))
     const prefersStill = matchMedia('(prefers-reduced-motion: reduce)').matches
     const flight = new Flight(end, level, prefersStill)
-    const glide = drawnAt && !prefersStill ? { from: drawnAt, start: performance.now() } : null
-    const subject = { place, position, drawing, glide }
+    const subject = { place, position, drawing }
 
     this.subject = subject
     this.flight = flight
@@ -142,20 +130,14 @@ export class SatelliteMap {
     this.requestPaint()
   }
 
-  /** For while something else is being drawn on top. */
-  hideOutline(hide: boolean) {
-    this.outlineHidden = hide
-    this.requestPaint()
-  }
-
   /** Straight above the place, close enough to fill the frame, and turned the way the drawing is. */
   private landingView(place: Place, [x, y]: Point): View {
-    const { covered } = this
     const width = this.frame.width || 300
     const height = this.frame.height || 300
+    const hidden = height * this.covered
     const pixels = Math.min(
       Math.min(width, height) * PLACE_FILLS,
-      Math.min(width - covered.right, height - covered.bottom) * MOST_OF_CLEAR_PART,
+      (height - hidden) * MOST_OF_CLEAR_PART,
     )
     const metres = furthestReach(place.points) * place.size
     const { turn } = place.fit
@@ -166,10 +148,9 @@ export class SatelliteMap {
       turn: Math.atan2(Math.sin(turn), Math.cos(turn)), // the short way round
     }
 
-    // In the middle of the frame if it fits there, or else just far enough aside.
-    const aside = (size: number, hidden: number) =>
-      Math.max(0, Math.min(hidden / 2, pixels + hidden - size / 2))
-    return moved(view, -aside(width, covered.right), -aside(height, covered.bottom))
+    // In the middle of the frame if it fits there, or else just far enough up.
+    const up = Math.max(0, Math.min(hidden / 2, pixels + hidden - height / 2))
+    return moved(view, 0, -up)
   }
 
   private fly(flight: Flight) {
@@ -191,6 +172,7 @@ export class SatelliteMap {
 
   /** Skips the rest of the flight, because the visitor wants to look around. */
   private landNow() {
+    this.isMoved = true
     if (this.stage === 'landed' || !this.flight) return
     this.view = this.flight.end
     this.flight = null
@@ -209,7 +191,15 @@ export class SatelliteMap {
     this.sharpness = Math.min(devicePixelRatio || 1, 2)
     this.canvas.width = this.frame.width * this.sharpness
     this.canvas.height = this.frame.height * this.sharpness
+    this.keepInTheMiddle()
     this.paint()
+  }
+
+  private keepInTheMiddle() {
+    if (!this.subject || this.isMoved) return
+    const end = this.landingView(this.subject.place, this.subject.position)
+    if (this.flight) this.flight.end = end
+    if (this.stage === 'landed') this.view = end
   }
 
   /** Paints before the next frame, however often it is asked for. */
@@ -229,7 +219,7 @@ export class SatelliteMap {
     context.save()
     context.rotate(view.turn)
     paintPhotos(context, frame, view, this.photos, this.stage === 'flying' ? this.flight : null)
-    if (subject && !this.outlineHidden) {
+    if (subject) {
       paintOutline(context, view, subject.place, subject.position, this.outlineStrength)
     }
     context.restore()
@@ -238,18 +228,10 @@ export class SatelliteMap {
       // Until landing, the drawing hangs still where the place is going to be, while the ground comes up to meet it.
       const restingView = this.stage !== 'landed' && this.flight ? this.flight.end : view
       const strength = this.drawingKept ? DRAWING_KEPT : DRAWING_IN_FLIGHT * this.drawingStrength
-      paintDrawing(context, subject.drawing, this.drawingPlacement(subject, restingView), strength)
+      const placement = placementOnPlace(subject.place, subject.position, restingView)
+      paintDrawing(context, subject.drawing, placement, strength)
     }
     this.onTurn(view.turn)
-  }
-
-  /** On top of the place, or still on the way there. */
-  private drawingPlacement({ place, position, glide }: Subject, view: View): ScreenPlacement {
-    const onPlace = placementOnPlace(place, position, view)
-    const progress = glide ? (performance.now() - glide.start) / GLIDE_MS : 1
-    if (!glide || progress >= 1) return onPlace
-    this.requestPaint()
-    return between(glide.from, onPlace, slowDown(progress))
   }
 
   private loadPhotosInView() {
@@ -270,7 +252,5 @@ function moved(view: View, right: number, down: number): View {
     y: view.y - (down * cos - right * sin) / world,
   }
 }
-
-const slowDown = (t: number) => 1 - (1 - t) ** 3
 
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))

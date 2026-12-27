@@ -28,9 +28,13 @@ test.each([5, 4000, 9000])('a turned, bigger copy of outline %d finds the origin
 })
 
 test('only searches the chosen kinds', async () => {
-  const matches = await search(star, ['park'])
+  const matches = await search(star, ['church', 'station'])
   const kinds = new Set(matches.map((match) => catalogue.describe(match.outline).kind))
-  expect([...kinds]).toEqual(['park'])
+  expect([...kinds].sort()).toEqual(['church', 'station'])
+})
+
+test('every kind has places', () => {
+  expect(new Set(outlines.kinds).size).toBe(ALL_KINDS.length)
 })
 
 test('finds the same places however many threads share the work', async () => {
@@ -58,16 +62,17 @@ test('always includes the place that was asked for', async () => {
   expect(matches.some((match) => match.outline === unlikely)).toBe(true)
 })
 
-test('shows the place asked for, the closest, the closest of each other kind, then the rest', () => {
+test('shows the place asked for, the closest, the closest of each other group, then the rest', () => {
   const places = [
     { id: 'a', kind: 'bunker' },
     { id: 'b', kind: 'bunker' },
     { id: 'c', kind: 'castle' },
-    { id: 'd', kind: 'building' },
+    { id: 'd', kind: 'church' },
     { id: 'e', kind: 'bunker' },
+    { id: 'f', kind: 'station' }, // a building like the church, so it has to wait
   ] as const
   const order = choosePlaces([...places], 'e', 5).map((place) => place.id)
-  expect(order).toEqual(['e', 'a', 'd', 'c', 'b'])
+  expect(order).toEqual(['e', 'a', 'c', 'd', 'b'])
   expect(choosePlaces([...places], null, 2)).toHaveLength(2)
 })
 
