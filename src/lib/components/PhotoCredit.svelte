@@ -1,24 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { photoSuppliers } from '../satellite/photos.ts'
+  import { suppliers } from '../satellite/suppliers.svelte.ts'
 
-  // Esri's terms require this strip: its own name, and the suppliers of the photos, on the photo itself.
-  let suppliers = $state(
-    'Source: Esri, Vantor, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community',
-  )
-
-  onMount(async () => {
-    try {
-      suppliers = (await photoSuppliers()) || suppliers
-    } catch {
-      // Keep the list above.
-    }
-  })
+  // Esri's terms require this strip on the photo itself. Where it doesn't fit, AboutData has the full list.
+  onMount(() => void suppliers.refresh())
 </script>
 
-<p title={suppliers}>
+<p title={suppliers.names}>
   <a href="https://www.esri.com" target="_blank" rel="noopener">Powered by Esri</a>
-  {suppliers}
+  {suppliers.names}
 </p>
 
 <style>

@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { suppliers } from '../satellite/suppliers.svelte.ts'
+
   let isOpen = $state(false)
 </script>
 
 <footer>
   <p id="terms" hidden={!isOpen}>
-    The satellite photos, also the small ones, are Esri's and its suppliers'. They are for viewing
-    here only: by using them you agree to follow
+    Satellite photos: Powered by Esri. {suppliers.names}. They are for viewing here only: by using
+    them you agree to follow
     <a href="https://www.esri.com/en-us/legal/requirements/arcgis-location-platform-agreement">
       Esri's terms
     </a>. Your drawing stays in your browser unless you share its link.
