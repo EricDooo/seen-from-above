@@ -1,6 +1,6 @@
 // A small satellite viewer: flies down to a place, turns the map to match the drawing and outlines the shape.
 import { align, believable } from './align.js';
-const TILE = 256, EARTH = 40075016.686, MAX = 19, STEP = 2, KEY = import.meta.env.VITE_ESRI_KEY;
+const TILE = 256, EARTH = 40075016.686, MAX = 19, STEP = 2, LAG = .8, KEY = import.meta.env.VITE_ESRI_KEY;
 // With a key, photos count towards the free monthly allowance. Without one, Esri's older address is used, for trying things out only.
 const PHOTOS = `https://${KEY ? 'ibasemaps-api.arcgis.com/arcgis' : 'server.arcgisonline.com/ArcGIS'}/rest/services/World_Imagery/MapServer`, TOKEN = KEY ? `&token=${KEY}` : '';
 const url = (z, x, y) => `${PHOTOS}/tile/${z}/${y}/${x}?blankTile=false${TOKEN}`;
@@ -18,14 +18,18 @@ export class Sky {
   show(p) {
     const turn = Math.atan2(Math.sin(p.turn), Math.cos(p.turn)), s = Math.sin(p.lat * Math.PI / 180), x = p.lon / 360 + .5, y = .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
     let reach = 0; for (const v of p.pts) reach = Math.max(reach, Math.abs(v)); const side = Math.min(this.c.clientWidth, this.c.clientHeight) || 300;
-    const z = Math.min(20.5, Math.log2(side * .36 / (reach * p.size) * EARTH * Math.cos(p.lat * Math.PI / 180) / TILE)), from = Math.max(3, z - 11), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const z = Math.min(21, Math.log2(side * .36 / (reach * p.size) * EARTH * Math.cos(p.lat * Math.PI / 180) / TILE)), from = Math.max(3, z - 11), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const level = Math.min(MAX, Math.round(z)), path = t => { const e = ease(t); return { ...this.end, z: from + (z - from) * e, rot: turn * ease(Math.max(0, t * 1.6 - .6)) }; };
-    this.place = { ...p, x, y }; const run = this.run = {}; this.flying = true; this.moving = false; this.end = { x, y, z, rot: turn };
-    // Photos have a monthly limit, so fetch only what the way down needs: every other zoom level, and of each just the part in the frame once it is shown at full size.
+    this.place = { ...p, x, y }; const run = this.run = {}; this.flying = true; this.fade = still ? 1 : 0; this.moving = false; this.end = { x, y, z, rot: turn }; this.lags = l => l < level && l > from ? LAG : 0;
+    // Photos have a monthly limit, so fetch only what the way down needs: every other zoom level, and of each just the part in the frame once it is shown.
+    // The levels in between come in a little late, already enlarged. They are only seen in passing, and that takes a third of the photos.
     const stops = still ? [] : Array.from({ length: 81 }, (_, i) => path(i / 80)), fetched = [];
-    for (let l = level; l >= 0; l -= STEP) { const v = stops.find(v => v.z >= l) ?? this.end; for (const at of this.cover(v, l)) { this.tile(...at, true); fetched.push(this.get(...at)?.shown); } if (still || l <= from) break; }
+    for (let l = level; l >= 0; l -= STEP) { const v = stops.find(v => v.z >= l + this.lags(l)) ?? this.end; for (const at of this.cover(v, l)) { this.tile(...at, true); fetched.push(this.get(...at)?.shown); } if (still || l <= from) break; }
     const wait = Promise.race([Promise.all([...fetched, this.fitToPhoto(this.place, level)]), new Promise(r => setTimeout(r, 1500))]); let start;   // set off once the photos are in and the outline is lined up
-    const step = now => { if (this.run !== run) return; start ??= now; const t = still ? 1 : Math.min(1, Math.max(0, now - start) / 3200); this.view = path(t); this.glow = Math.max(0, t * 5 - 4); this.flying = this.moving = t < 1; this.draw(); if (t < 1) requestAnimationFrame(step); };
+    const step = now => {
+      if (this.run !== run) return; start ??= now; const gone = still ? 1e9 : Math.max(0, now - start), t = Math.min(1, gone / 3200); if (this.flying) this.view = path(t);
+      this.glow = Math.max(0, t * 5 - 4); this.fade = Math.min(1, Math.max(0, gone - 3400) / 900); this.flying = this.moving = t < 1; this.draw(); if (this.fade < 1) requestAnimationFrame(step);
+    };
     wait.then(() => requestAnimationFrame(step));
   }
   // The map and the photo can be metres apart, so shift the outline onto what the photo shows, if that is clear enough.
@@ -42,8 +46,8 @@ export class Sky {
       return;
     }
   }
-  land() { if (!this.flying) return; this.run = null; this.flying = this.moving = false; this.view = { ...this.end }; this.glow = 1; }
-  zoom(by) { this.land(); this.view.z = Math.max(2, Math.min(21, this.view.z + by)); this.ask(); }
+  land() { if (!this.flying) return; this.run = null; this.flying = this.moving = false; this.view = { ...this.end }; this.glow = this.fade = 1; }
+  zoom(by) { this.land(); this.view.z = Math.max(2, Math.min(22, this.view.z + by)); this.ask(); }
   ask() { this.asked ??= requestAnimationFrame(() => { this.asked = null; this.draw(); }); }
   get(z, x, y) { const n = 2 ** z; return this.tiles.get(`${z}/${(x % n + n) % n}/${y}`); }
   tile(z, x, y, load) {
@@ -67,7 +71,7 @@ export class Sky {
     g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#0c1f1e'; g.fillRect(0, 0, w, h); g.translate(w / 2, h / 2); g.rotate(rot); g.imageSmoothingQuality = 'high';
     const top = Math.max(0, Math.min(MAX, this.moving ? Math.ceil(z + .5) : Math.round(z)));
     for (let l = Math.max(0, top - 6); l <= top; l++) {
-      const n = 2 ** l, s = TILE * 2 ** (z - l), cx = x * n, cy = y * n; g.globalAlpha = this.moving ? Math.max(0, Math.min(1, (z - l + .7) / .6)) : 1; if (!g.globalAlpha) continue;   // on the way down, fade each sharper layer in as it grows to fill the frame
+      const n = 2 ** l, s = TILE * 2 ** (z - l), cx = x * n, cy = y * n; g.globalAlpha = this.moving ? Math.max(0, Math.min(1, (z - l - this.lags(l) + .7) / .6)) : 1; if (!g.globalAlpha) continue;   // on the way down, fade each sharper layer in as it grows to fill the frame
       for (const [, i, j] of this.cover(this.view, l)) { const t = this.tile(l, i, j, l === top && !this.flying); if (t) g.drawImage(t, (i - cx) * s, (j - cy) * s, s + .6, s + .6); }
     }
     g.globalAlpha = 1; const p = this.place; if (p && this.glow) {
@@ -75,6 +79,13 @@ export class Sky {
       for (let i = 0; i < p.pts.length; i += 2) g.lineTo(a + p.pts[i] * m, b + p.pts[i + 1] * m); g.closePath(); g.lineJoin = 'round'; g.globalAlpha = this.glow;
       g.lineWidth = 6; g.strokeStyle = '#0c1f1ecc'; g.stroke(); g.lineWidth = 3; g.strokeStyle = '#fff36b'; g.stroke(); g.globalAlpha = 1;
     }
-    this.onTurn?.(rot);
+    this.ghost(w, h, d); this.onTurn?.(rot);
+  }
+  // The drawing, laid over the photo. On the way down it hangs still while the ground comes up to meet it, then fades unless it was asked to stay.
+  ghost(w, h, d) {
+    const { g, place: p } = this, a = this.keep ? .5 : .6 * (1 - (this.fade ?? 1)); if (!p?.drawing || !a) return;
+    const v = this.flying ? this.end : this.view, k = TILE * 2 ** v.z, s = p.size * k / (EARTH * Math.cos(p.lat * Math.PI / 180)) / p.scale; g.setTransform(d, 0, 0, d, 0, 0);
+    g.translate(w / 2, h / 2); g.rotate(v.rot); g.translate((p.x - v.x) * k, (p.y - v.y) * k); g.rotate(-p.turn); g.scale(s, s); g.translate(-p.dx, -p.dy);
+    g.beginPath(); for (let i = 0; i < p.drawing.length; i += 2) g.lineTo(p.drawing[i], p.drawing[i + 1]); g.closePath(); g.globalAlpha = a; g.fillStyle = '#ff6b3d'; g.fill(); g.globalAlpha = 1;
   }
 }
