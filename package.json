@@ -1,0 +1,15 @@
+{
+  "name": "seen-from-above",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tools/test_match.mjs"
+  },
+  "devDependencies": {
+    "vite": "8.2.1"
+  }
+}
