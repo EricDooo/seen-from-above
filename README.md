@@ -16,7 +16,7 @@ Lives at https://ericdoo.com/seenfromabove/ once deployed.
 
 Push to `main`. GitHub Actions tests it, builds it with Vite and copies `dist/` to `~/infra/site/seenfromabove/` on the server, where Caddy (the `ericdoo-infra` repository) serves it behind Cloudflare. No server code or database.
 
-It needs four repository secrets: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER` and `ESRI_KEY`. Until all four are set, the site is tested and built but not published. The Esri key ends up in the page, so limit it to `https://ericdoo.com` in the Esri dashboard.
+It needs four repository secrets: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER` and `ESRI_KEY`. Until all four are set, the site is tested and built but not published. The Esri key ends up in the page, so its referrers in the Esri dashboard are limited to `https://ericdoo.com` and `https://www.ericdoo.com`. Changing them cancels the key: make a new one, update `ESRI_KEY` and publish again. Keys also expire after a year at most.
 
 ## How it works
 
