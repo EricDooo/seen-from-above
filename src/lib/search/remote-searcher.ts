@@ -13,17 +13,14 @@ export class RemoteSearcher implements Searcher {
   /** Settles once the thread has unpacked its share. */
   readonly ready: Promise<unknown>
 
-  private readonly worker = new Worker(new URL('./thread.worker.ts', import.meta.url), {
-    type: 'module',
-  })
-  private readonly waiting: { resolve(answer: unknown): void; reject(reason: Error): void }[] = []
+  private readonly waiting: ((answer: unknown) => void)[] = []
 
-  constructor(share: PackedOutlines) {
-    this.worker.onmessage = ({ data }) => this.waiting.shift()?.resolve(data)
-    this.worker.onerror = ({ message }) => {
-      const reason = new Error(`A search thread stopped: ${message ?? 'it could not be loaded'}`)
-      for (const { reject } of this.waiting.splice(0)) reject(reason)
-    }
+  constructor(
+    /** Connected to a thread.worker.ts. */
+    private readonly thread: MessagePort,
+    share: PackedOutlines,
+  ) {
+    thread.onmessage = ({ data }) => this.waiting.shift()?.(data)
     this.ready = this.call({ method: 'load', share }, [share.bends.buffer, share.kinds.buffer])
   }
 
@@ -39,14 +36,8 @@ export class RemoteSearcher implements Searcher {
     return this.call<FoundOutline[]>({ method: 'results' })
   }
 
-  stop() {
-    this.worker.terminate()
-  }
-
   private call<Answer>(call: Call, handOver: Transferable[] = []): Promise<Answer> {
-    this.worker.postMessage(call, handOver)
-    return new Promise<unknown>((resolve, reject) =>
-      this.waiting.push({ resolve, reject }),
-    ) as Promise<Answer>
+    this.thread.postMessage(call, handOver)
+    return new Promise((resolve) => this.waiting.push(resolve as (answer: unknown) => void))
   }
 }

@@ -1,8 +1,8 @@
 import type { TracedOutline } from './drawing/mask.ts'
 import type { Point } from './geometry.ts'
 import { ALL_KINDS, type Kind } from './kinds.ts'
-import { PlaceSearch } from './search/place-search.ts'
 import type { Place } from './search/places.ts'
+import { SearchClient } from './search/search-client.ts'
 
 /** What was searched for, for making a link to the result. */
 interface Search {
@@ -26,13 +26,13 @@ export class Finder {
   drawing = $state.raw<Float32Array>(new Float32Array())
   lastSearch = $state.raw<Search | null>(null)
 
-  private search = $state.raw<PlaceSearch | null>(null)
+  private search = $state.raw<SearchClient | null>(null)
   readonly isReady = $derived(this.search !== null)
 
   /** Loads the outlines. Browser only. Returns whether it worked. */
   async load(): Promise<boolean> {
     try {
-      this.search = await PlaceSearch.load((percent) =>
+      this.search = await SearchClient.load((percent) =>
         this.say('Loading outlines…', `${percent}%`),
       )
       return true

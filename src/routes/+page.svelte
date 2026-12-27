@@ -8,11 +8,14 @@
   import PlaceDetails from '#lib/components/PlaceDetails.svelte'
   import SatellitePhoto from '#lib/components/SatellitePhoto.svelte'
   import { Drawing } from '#lib/drawing/drawing.svelte.ts'
-  import { EXAMPLES, findExample, type Example } from '#lib/drawing/examples.ts'
+  import { EXAMPLES, findExample } from '#lib/drawing/examples.ts'
   import { Finder } from '#lib/finder.svelte.ts'
   import type { Kind } from '#lib/kinds.ts'
   import { readLink, writeLink } from '#lib/sharing.ts'
   import { theme } from '#lib/theme.svelte.ts'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
 
   const PHONE_WIDTH = 760
 
@@ -77,8 +80,8 @@
     result.scrollIntoView({ behavior: prefersStill ? 'auto' : 'smooth' })
   }
 
-  function pickExample(example: Example) {
-    drawing.useExample(example)
+  function pickExample(name: string) {
+    drawing.useExample(findExample(name)!)
     findAndLook()
   }
 
@@ -126,7 +129,11 @@
       </div>
 
       <h3 id="examples-heading">Or try one</h3>
-      <ExampleShapes selected={drawing.example} onpick={pickExample} />
+      <ExampleShapes
+        silhouettes={data.silhouettes}
+        selected={drawing.example?.name ?? null}
+        onpick={pickExample}
+      />
     </section>
 
     <section aria-labelledby="place-heading" bind:this={result}>

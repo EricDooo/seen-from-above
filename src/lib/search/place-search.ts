@@ -15,12 +15,11 @@ export interface Found {
 }
 
 const DRAWING_POINTS = 96
-const MOST_THREADS = 8
 const MOST_PLACES = 13
 
 /**
  * Finds the places that look most like a drawing. The outlines are shared out over a number of threads, which do
- * all the comparing, so the page itself stays free for drawing and flying.
+ * all the comparing.
  */
 export class PlaceSearch {
   private latestSearch = 0
@@ -31,7 +30,10 @@ export class PlaceSearch {
   ) {}
 
   /** Downloads the outlines and gets the threads ready. */
-  static async load(onProgress: (percent: number) => void): Promise<PlaceSearch> {
+  static async load(
+    threads: MessagePort[],
+    onProgress: (percent: number) => void,
+  ): Promise<PlaceSearch> {
     const [names, shapes] = await Promise.all([
       download(namesUrl).then(unzip),
       download(shapesUrl, onProgress).then(unzip),
@@ -39,10 +41,8 @@ export class PlaceSearch {
     const namesFile: NamesFile = JSON.parse(new TextDecoder().decode(names))
     const { places, packed } = readShapesFile(shapes, namesFile.count, namesFile.points)
 
-    const threads = Math.min(MOST_THREADS, navigator.hardwareConcurrency || 4)
-    const searchers = Array.from(
-      { length: threads },
-      (_, thread) => new RemoteSearcher(dealOutlines(packed, thread, threads)),
+    const searchers = threads.map(
+      (thread, i) => new RemoteSearcher(thread, dealOutlines(packed, i, threads.length)),
     )
     await Promise.all(searchers.map((searcher) => searcher.ready))
     return new PlaceSearch(new Catalogue(places, packed.kinds, namesFile), searchers)
@@ -76,10 +76,6 @@ export class PlaceSearch {
       fit,
     }))
     return { drawing: drawing.points, places: choosePlaces(places, askedFor, MOST_PLACES) }
-  }
-
-  stop() {
-    for (const searcher of this.searchers) searcher.stop()
   }
 
   /** Which searcher has a place, and where. The outlines were dealt out like cards. */

@@ -23,7 +23,7 @@ It needs four repository secrets: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`
 Everything runs in the browser, and drawings are never sent anywhere. SvelteKit makes one plain page at build time, so there is no server code.
 
 1. **Drawing** (`src/lib/drawing/`): the lines are filled in and traced to get one outline. The examples are in `examples.ts`.
-2. **Search** (`src/lib/search/`): the 300,000 outlines are shared out over up to eight threads. `funnel.ts` is the place to start reading: a quick look at every outline (`quick-look.ts`), then closer and closer looks at fewer of them (`compare.ts`). A search takes about 0.15 seconds on a laptop.
+2. **Search** (`src/lib/search/`): the 300,000 outlines are shared out over up to eight threads. `funnel.ts` is the place to start reading: a quick look at every outline (`quick-look.ts`), then closer and closer looks at fewer of them (`compare.ts`). A search takes about 0.15 seconds on a laptop. The page only talks to `search-client.ts`; everything else runs in workers, so the page never freezes.
 3. **Satellite photo** (`src/lib/satellite/`): `map.ts` flies down to the place and outlines it. The map and the photo can be several metres apart, so `align.ts` shifts the outline onto the photo when the photo is clear enough.
 
 The page is `src/routes/+page.svelte`, its parts are in `src/lib/components/`, and `finder.svelte.ts` holds what was searched for and found.

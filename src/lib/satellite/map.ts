@@ -39,6 +39,7 @@ export class SatelliteMap {
   private readonly context: CanvasRenderingContext2D
   private readonly photos = new PhotoStore(() => this.requestPaint())
   private readonly resizing = new ResizeObserver(() => this.resize())
+  private frame: Frame = { width: 0, height: 0 }
   private sharpness = 1
   private paintRequest = 0
 
@@ -58,6 +59,7 @@ export class SatelliteMap {
     private readonly onTurn: (turn: number) => void,
   ) {
     this.context = canvas.getContext('2d')!
+    this.resize()
     this.resizing.observe(canvas)
     this.listenForDragging()
   }
@@ -103,10 +105,6 @@ export class SatelliteMap {
   keepDrawing(keep: boolean) {
     this.drawingKept = keep
     this.requestPaint()
-  }
-
-  private get frame(): Frame {
-    return { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
   }
 
   /** Straight above the place, close enough to fill the frame, and turned the way the drawing is. */
@@ -179,6 +177,7 @@ export class SatelliteMap {
   }
 
   private resize() {
+    this.frame = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     this.sharpness = Math.min(devicePixelRatio || 1, 2)
     this.canvas.width = this.frame.width * this.sharpness
     this.canvas.height = this.frame.height * this.sharpness

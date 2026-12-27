@@ -10,13 +10,13 @@ export const BOARD = 400
 
 /** Everything inside a closed line through these corners. */
 export function polygon(corners: Point[]): Region {
+  const { xs, ys } = coordinates(corners)
   return (x, y) => {
     // Going right from the spot, crossing the edge an odd number of times means it started inside.
     let inside = false
-    for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
-      const [ax, ay] = corners[i]
-      const [bx, by] = corners[j]
-      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside
+    for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+      const passes = ys[i] > y !== ys[j] > y
+      if (passes && x < ((xs[j] - xs[i]) * (y - ys[i])) / (ys[j] - ys[i]) + xs[i]) inside = !inside
     }
     return inside
   }
@@ -28,18 +28,22 @@ export function oval(centreX: number, centreY: number, radiusX: number, radiusY 
 
 /** A thick line with round ends through these points. */
 export function line(points: Point[], width: number): Region {
-  return (x, y) =>
-    points.some((point, i) => {
-      if (i === 0) return false
-      const [ax, ay] = point
-      const [bx, by] = points[i - 1]
-      const lengthSquared = (ax - bx) ** 2 + (ay - by) ** 2
-      const along = ((x - bx) * (ax - bx) + (y - by) * (ay - by)) / lengthSquared
+  const { xs, ys } = coordinates(points)
+  const furthestSquared = (width / 2) ** 2
+  return (x, y) => {
+    for (let i = 1; i < xs.length; i++) {
+      const lineX = xs[i] - xs[i - 1]
+      const lineY = ys[i] - ys[i - 1]
+      const fromStartX = x - xs[i - 1]
+      const fromStartY = y - ys[i - 1]
+      const along = (fromStartX * lineX + fromStartY * lineY) / (lineX ** 2 + lineY ** 2)
       const nearest = Math.max(0, Math.min(1, along))
-      const dx = x - bx - nearest * (ax - bx)
-      const dy = y - by - nearest * (ay - by)
-      return Math.hypot(dx, dy) <= width / 2
-    })
+      const dx = fromStartX - nearest * lineX
+      const dy = fromStartY - nearest * lineY
+      if (dx * dx + dy * dy <= furthestSquared) return true
+    }
+    return false
+  }
 }
 
 /** A smooth closed shape through these points. */
@@ -89,3 +93,9 @@ function curvePoint(a: Point, b: Point, c: Point, d: Point, t: number): Point {
       (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t ** 3)
   return [along(0), along(1)]
 }
+
+/** The x and y of each point as plain lists. Regions are asked about every pixel, and lists are far quicker than pairs. */
+const coordinates = (points: Point[]) => ({
+  xs: Float64Array.from(points, ([x]) => x),
+  ys: Float64Array.from(points, ([, y]) => y),
+})

@@ -9,7 +9,8 @@ export function silhouettePath(region: Region): string {
   const outline = traceOutline(maskFromRegion(region, SILHOUETTE_SIZE))
   if (!outline) return ''
   const { polygon } = outline
-  const corners = polygon.map(([x, y], i) => {
+  const corners = polygon.flatMap(([x, y], i) => {
+    if (i % 2) return [] // half of them is plenty at this size
     const [previousX, previousY] = polygon[(i + polygon.length - 1) % polygon.length]
     const [nextX, nextY] = polygon[(i + 1) % polygon.length]
     const smoothX = (previousX + 2 * x + nextX) / 4 + 0.5

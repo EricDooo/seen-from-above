@@ -1,23 +1,21 @@
 <script lang="ts">
-  import { EXAMPLES, type Example } from '../drawing/examples.ts'
-  import { silhouettePath } from '../drawing/silhouette.ts'
-
-  let { selected, onpick }: { selected: Example | null; onpick: (example: Example) => void } =
-    $props()
-
-  const silhouettes = EXAMPLES.map((example) => ({
-    example,
-    path: silhouettePath(example.region),
-  }))
+  interface Props {
+    /** The name of each example, and its shape as an SVG path. */
+    silhouettes: { name: string; path: string }[]
+    /** The name of the one on the drawing board. */
+    selected: string | null
+    onpick: (name: string) => void
+  }
+  let { silhouettes, selected, onpick }: Props = $props()
 </script>
 
 <div class="examples" role="group" aria-labelledby="examples-heading">
-  {#each silhouettes as { example, path } (example.name)}
+  {#each silhouettes as { name, path } (name)}
     <button
-      title={example.name}
-      aria-label={example.name}
-      aria-pressed={example === selected}
-      onclick={() => onpick(example)}
+      title={name}
+      aria-label={name}
+      aria-pressed={name === selected}
+      onclick={() => onpick(name)}
     >
       <svg viewBox="4 4 92 92" aria-hidden="true"><path d={path} /></svg>
     </button>
