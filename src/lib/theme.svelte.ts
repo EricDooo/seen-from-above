@@ -35,11 +35,7 @@ class Theme {
 
   private apply(name: ThemeName) {
     this.current = name
-    const page = document.documentElement
-    page.dataset.theme = name
-    // Phones colour the bar around the page with this.
-    const background = getComputedStyle(page).getPropertyValue('--ground')
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', background)
+    document.documentElement.dataset.theme = name
   }
 }
 

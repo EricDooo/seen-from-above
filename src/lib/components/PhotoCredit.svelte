@@ -6,7 +6,6 @@
   let suppliers = $state(
     'Source: Esri, Vantor, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community',
   )
-  /** On a phone the suppliers don't fit on one line, so there they can be opened up. */
   let isOpen = $state(false)
 
   onMount(async () => {
@@ -18,61 +17,96 @@
   })
 </script>
 
-<div class="credit" class:open={isOpen}>
+<footer class:open={isOpen}>
   <a href="https://www.esri.com">Powered by Esri</a>
-  <span id="photo-suppliers">{suppliers}</span>
-  <button aria-expanded={isOpen} aria-controls="photo-suppliers" onclick={() => (isOpen = !isOpen)}>
-    {isOpen ? 'Less' : 'More'}
+  <span class="suppliers">{suppliers}</span>
+  <button aria-expanded={isOpen} aria-controls="terms" onclick={() => (isOpen = !isOpen)}>
+    {isOpen ? 'Less' : 'About the data'}
   </button>
-</div>
+  <p id="terms" hidden={!isOpen}>
+    The satellite photos are for viewing here only: by using them you agree to follow
+    <a href="https://www.esri.com/en-us/legal/requirements/arcgis-location-platform-agreement">
+      Esri's terms
+    </a>. Your drawing stays in your browser unless you share its link.
+  </p>
+  <a class="osm" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+</footer>
 
 <style>
-  .credit {
+  footer {
     position: absolute;
-    inset: auto 0 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
-    gap: 0 0.5rem;
-    padding: 0.2rem 0.5rem;
-    color: var(--credit-ink);
-    background: var(--credit);
+    gap: 0 0.75rem;
+    min-height: var(--strip);
+    padding: 0.2rem 1.5rem;
+    color: var(--on-photo-soft);
+    background: rgb(11 18 32 / 0.8);
     font:
-      12px/1.35 'Avenir Next',
-      'Helvetica Neue',
+      12px/1.5 'Helvetica Neue',
       Helvetica,
       Arial,
       sans-serif;
   }
 
+  footer:not(.open) {
+    flex-wrap: nowrap;
+  }
+
+  a,
   button {
-    display: none;
-    min-height: 0;
+    white-space: nowrap;
+  }
+
+  footer:not(.open) .suppliers {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .osm {
+    order: 1;
+    margin-left: auto;
+  }
+
+  button {
+    order: 2;
+    min-height: 24px;
+    margin: -3px 0;
     padding: 0;
-    border: 0;
+    color: inherit;
     background: none;
-    font: inherit;
+    border-radius: 0;
     text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  button:hover:not(:disabled) {
+    color: var(--on-photo);
+    background: none;
+  }
+
+  p {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  p a {
+    white-space: normal;
   }
 
   @media (max-width: 760px) {
-    .credit:not(.open) {
-      flex-wrap: nowrap;
-    }
-
-    .credit:not(.open) span {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-
-    a {
-      white-space: nowrap;
-    }
-
-    button {
-      display: block;
+    footer {
+      gap: 0 0.5rem;
+      padding: 0.2rem 1rem;
+      font-size: 11px;
     }
   }
 </style>

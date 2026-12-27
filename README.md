@@ -26,9 +26,9 @@ Everything runs in the browser, and drawings are never sent anywhere. SvelteKit 
 2. **Search** (`src/lib/search/`): the 300,000 outlines are shared out over up to eight threads. `funnel.ts` is the place to start reading: a quick look at every outline (`quick-look.ts`), then closer and closer looks at fewer of them (`compare.ts`). A search takes about 0.15 seconds on a laptop. The page only talks to `search-client.ts`; everything else runs in workers, so the page never freezes.
 3. **Satellite photo** (`src/lib/satellite/`): `map.ts` flies down to the place and outlines it. The map and the photo can be several metres apart, so `align.ts` shifts the outline onto the photo when the photo is clear enough.
 
-The page is `src/routes/+page.svelte`, its parts are in `src/lib/components/`, and `finder.svelte.ts` holds what was searched for and found.
+The page is one screen: the photo fills it, and `TracingPaper.svelte` lies on top of the photo while you draw. When a place is found, the drawing glides from the paper onto the place (`placement.ts` works out where it is). The page is `src/routes/+page.svelte`, its parts are in `src/lib/components/`, and `finder.svelte.ts` holds what was searched for and found.
 
-- **Photo limit:** Esri allows a limited number of photo tiles a month, so `flight.ts` loads only what the frame shows, at every other zoom level on the way down: about 60 tiles for each place on a laptop screen. A test checks this.
+- **Photo limit:** Esri allows a limited number of photo tiles a month, so `flight.ts` loads only what the frame shows, at every third zoom level on the way down: about 60 tiles for each place on a laptop screen. A test checks this.
 - **Shared links** hold the drawing after the `#`, which browsers don't send to the server. `sharing.ts` writes and reads them. Old links have to keep working.
 - **Theme:** the choice is saved under the same name as on the rest of ericdoo.com, so they match.
 

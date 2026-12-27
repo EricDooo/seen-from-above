@@ -70,7 +70,7 @@ export function furthestReach(points: ArrayLike<number>): number {
   return reach
 }
 
-function areaAndCentre(polygon: Point[]): { area: number; centre: Point } {
+export function areaAndCentre(polygon: Point[]): { area: number; centre: Point } {
   let doubled = 0
   let sumX = 0
   let sumY = 0

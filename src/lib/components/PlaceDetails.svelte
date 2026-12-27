@@ -33,80 +33,112 @@
 </script>
 
 <div class="details">
-  <div class="caption" aria-live="polite">
+  <div aria-live="polite">
     {#if place}
-      {@const article = wikipediaAddress(place.wikipedia)}
-      <strong>{place.name || description}</strong>
-      <span>
-        {likeness(place)}.
-        {#if place.name}{description}.{/if}
-        {#if article}
-          <a href={article} target="_blank" rel="noopener">Read about it</a>
-        {/if}
-        <a href="https://www.openstreetmap.org/{place.id}" target="_blank" rel="noopener">
-          See it on the map
-        </a>
-      </span>
+      <h2 class:long={(place.name || description).length > 24}>{place.name || description}</h2>
+      <p>{place.name ? `${description}. ` : ''}{likeness(place)}.</p>
     {:else}
-      <strong>{message.title}</strong>
-      <span>{message.detail}</span>
+      <h2>{message.title}</h2>
+      <p>{message.detail}</p>
     {/if}
   </div>
   {#if place}
-    <div class="tools">
-      <button
-        class="toggle"
-        aria-pressed={keepDrawing}
-        onclick={() => (keepDrawing = !keepDrawing)}
-      >
-        Show my drawing
+    {@const article = wikipediaAddress(place.wikipedia)}
+    <div class="more">
+      <button aria-pressed={keepDrawing} onclick={() => (keepDrawing = !keepDrawing)}>
+        {keepDrawing ? 'Hide my drawing' : 'Show my drawing'}
       </button>
       <CopyLinkButton {link} />
+      {#if article}
+        <a href={article} target="_blank" rel="noopener">Read about it</a>
+      {/if}
+      <a href="https://www.openstreetmap.org/{place.id}" target="_blank" rel="noopener">
+        See it on the map
+      </a>
     </div>
   {/if}
 </div>
 
 <style>
   .details {
+    align-self: end;
+    justify-self: start;
+    max-width: 38rem;
+    padding: 0 1.5rem 1.25rem;
+    text-shadow: 0 1px 10px rgb(11 18 32 / 0.7);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: clamp(1.75rem, 1rem + 2.4vw, 3rem);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  h2.long {
+    font-size: clamp(1.4rem, 1rem + 1.3vw, 2.1rem);
+  }
+
+  p {
+    margin: 0.4rem 0 0;
+    font-size: 1.05rem;
+  }
+
+  .more {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.6rem 1.5rem;
-    margin-top: 0.65rem;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    margin-top: 0.9rem;
+    text-shadow: none;
   }
 
-  .caption {
-    flex: 1 1 18rem;
-    min-height: 3.4rem;
-    display: flex;
-    flex-direction: column;
-    line-height: 1.3;
-  }
-
-  strong {
-    font-size: 1.45rem;
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-
-  span {
-    color: var(--soft);
+  .more :global(button) {
+    margin-right: -0.5rem;
+    box-shadow: inset 0 0 0 1px var(--rule);
   }
 
   a {
-    margin-right: 0.5rem;
-    white-space: nowrap;
+    text-shadow: 0 1px 6px var(--night);
   }
 
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+  a:first-of-type {
+    margin-left: 0.5rem;
   }
 
-  .toggle[aria-pressed='true'] {
-    color: var(--ground);
-    background: var(--ink);
-    border-color: var(--ink);
+  @media (max-height: 520px) {
+    .details h2 {
+      font-size: 1.4rem;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .details {
+      padding: 0 1rem 0.5rem;
+    }
+
+    p {
+      margin-top: 0.2rem;
+      font-size: 0.95rem;
+    }
+
+    .more {
+      gap: 0.4rem 0.9rem;
+      margin-top: 0.6rem;
+      font-size: 0.9rem;
+    }
+
+    a:first-of-type {
+      margin-left: 0;
+    }
+
+    .more :global(button) {
+      min-height: 2.5rem;
+      margin-right: -0.4rem;
+      padding: 0 0.75rem;
+    }
   }
 </style>

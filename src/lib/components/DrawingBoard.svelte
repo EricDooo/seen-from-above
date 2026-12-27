@@ -7,13 +7,13 @@
 
   let { drawing }: { drawing: Drawing } = $props()
 
-  const PEN_WIDTH = 7
+  const PEN_WIDTH = 6
 
   let canvas: HTMLCanvasElement
   let width = $state(0)
 
-  const hasLoosePieces = $derived((drawing.outline?.pieces ?? 0) > 1 && !drawing.current)
-  const isEmpty = $derived(!drawing.outline && !drawing.current)
+  /** Where the board is on the screen. */
+  export const box = () => canvas.getBoundingClientRect()
 
   $effect(() => {
     void theme.current // the colour of the drawing depends on it
@@ -23,6 +23,7 @@
   function paint(context: CanvasRenderingContext2D) {
     const sharpness = Math.min(devicePixelRatio || 1, 2)
     canvas.width = canvas.height = Math.round(width * sharpness)
+    if (drawing.isReadyMade) return // the paper starts out empty, and the first line replaces the ready-made shape
     const scale = canvas.width / BOARD
     context.scale(scale, scale)
     context.lineCap = context.lineJoin = 'round'
@@ -93,32 +94,29 @@
 <div class="board" bind:clientWidth={width}>
   <canvas
     bind:this={canvas}
-    aria-label="Drawing board. Use the example shapes below if you can't draw here."
+    aria-label="Drawing paper. Use the ready-made shapes below if you can't draw here."
     {onpointerdown}
     {onpointermove}
     onpointerup={() => drawing.endStroke()}
     onpointercancel={() => drawing.endStroke()}
   ></canvas>
-  {#if hasLoosePieces}
-    <p>Only the biggest piece is matched. Join the pieces to use them all</p>
-  {:else if isEmpty}
-    <p>Draw an outline and it fills in</p>
-  {/if}
 </div>
 
 <style>
+  /* Marks in the corners, as on the edge of an aerial photo. */
   .board {
-    --faint-rule: color-mix(in srgb, var(--rule) 45%, transparent);
+    --mark: linear-gradient(var(--soft), var(--soft)) no-repeat;
     position: relative;
     aspect-ratio: 1;
-    border-radius: 10px;
-    overflow: hidden;
-    background-color: var(--sheet);
-    background-image:
-      linear-gradient(var(--faint-rule) 1px, transparent 1px),
-      linear-gradient(90deg, var(--faint-rule) 1px, transparent 1px);
-    background-size: 10% 10%;
-    box-shadow: inset 0 0 0 1px var(--rule);
+    background:
+      var(--mark) 0 0 / 22px 2px,
+      var(--mark) 0 0 / 2px 22px,
+      var(--mark) 100% 0 / 22px 2px,
+      var(--mark) 100% 0 / 2px 22px,
+      var(--mark) 0 100% / 22px 2px,
+      var(--mark) 0 100% / 2px 22px,
+      var(--mark) 100% 100% / 22px 2px,
+      var(--mark) 100% 100% / 2px 22px;
   }
 
   canvas {
@@ -129,14 +127,5 @@
     height: 100%;
     touch-action: none;
     cursor: crosshair;
-  }
-
-  p {
-    position: absolute;
-    inset: auto 0 0.8rem;
-    margin: 0;
-    text-align: center;
-    color: var(--soft);
-    pointer-events: none;
   }
 </style>

@@ -1,9 +1,11 @@
 import { furthestReach, type Point } from '../geometry.ts'
 import type { Place } from '../search/places.ts'
 import { Flight } from './flight.ts'
+import { followGestures } from './gestures.ts'
 import { lineUpWithPhoto } from './line-up.ts'
 import { paintDrawing, paintOutline, paintPhotos, startPainting, type Frame } from './paint.ts'
 import { PhotoStore } from './photos.ts'
+import { between, placementOnPlace, type ScreenPlacement } from './placement.ts'
 import {
   mapPosition,
   SHARPEST_LEVEL,
@@ -18,20 +20,32 @@ const CLOSEST_LANDING = 21
 const FURTHEST_ZOOM = 2
 const CLOSEST_ZOOM = 22
 
-/** How much of the frame a place fills after landing, from the middle to the edge. */
+/** How far a place reaches from its middle after landing, as a share of the frame... */
 const PLACE_FILLS = 0.36
+/** ...and at most, as a share of the part that nothing lies over. */
+const MOST_OF_CLEAR_PART = 0.42
 /** Set off after this long, even if some photos are still on their way. */
 const LONGEST_WAIT_MS = 1500
 
 /** How strongly the drawing covers the photo: during the flight, and when it is asked to stay. */
-const DRAWING_IN_FLIGHT = 0.6
-const DRAWING_KEPT = 0.5
+const DRAWING_IN_FLIGHT = 0.75
+const DRAWING_KEPT = 0.55
+/** How long the drawing takes from where it was drawn to where the place is going to be. */
+const GLIDE_MS = 900
 
 /** What is being shown: a place, where the photo shows it, and the drawing it was found with. */
 interface Subject {
   place: Place
   position: Point
   drawing: Float32Array
+  /** Where the drawing was drawn, and when it set off from there. */
+  glide: { from: ScreenPlacement; start: number } | null
+}
+
+/** How much of the photo has words over it, in pixels from the right and from the bottom. */
+export interface Covered {
+  right: number
+  bottom: number
 }
 
 /** A satellite map that flies down to a place, turned to match the drawing, and outlines it. */
@@ -48,6 +62,8 @@ export class SatelliteMap {
   private outlineStrength = 0
   private drawingStrength = 0
   private drawingKept = false
+  private outlineHidden = false
+  private covered: Covered = { right: 0, bottom: 0 }
 
   /** The newest flight, until the drawing has faded or the visitor takes over. */
   private flight: Flight | null = null
@@ -61,7 +77,11 @@ export class SatelliteMap {
     this.context = canvas.getContext('2d')!
     this.resize()
     this.resizing.observe(canvas)
-    this.listenForDragging()
+    followGestures(canvas, {
+      onstart: () => this.landNow(),
+      onmove: (right, down) => this.moveBy(right, down),
+      onzoom: (levels, around) => this.zoomBy(levels, around),
+    })
   }
 
   destroy() {
@@ -70,35 +90,50 @@ export class SatelliteMap {
     cancelAnimationFrame(this.paintRequest)
   }
 
-  async show(place: Place, drawing: Float32Array) {
+  /**
+   * Flies to a place, which lands clear of the `covered` part.
+   * `drawnAt` is where on the photo the drawing was made, if it was made just now.
+   */
+  async show(
+    place: Place,
+    drawing: Float32Array,
+    drawnAt: ScreenPlacement | null,
+    covered: Covered,
+  ) {
     const { width, height } = this.frame
+    this.covered = covered
     const position = mapPosition(place.longitude, place.latitude)
-    const subject = { place, position, drawing }
     const end = this.landingView(place, position)
     const level = Math.min(SHARPEST_LEVEL, Math.round(end.zoom))
-    const flight = new Flight(end, level, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const prefersStill = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const flight = new Flight(end, level, prefersStill)
+    const glide = drawnAt && !prefersStill ? { from: drawnAt, start: performance.now() } : null
+    const subject = { place, position, drawing, glide }
 
     this.subject = subject
     this.flight = flight
     this.stage = 'waiting'
     this.drawingStrength = flight.at(0).drawing
+    this.requestPaint()
 
     const photos = flight.tilesNeeded(width, height).map((tile) => this.photos.load(tile)?.covered)
     const linedUp = lineUpWithPhoto(place, position, level, this.photos).then((better) => {
       if (!better || this.subject !== subject) return
       subject.position = better
-      flight.end = { ...flight.end, x: better[0], y: better[1] }
+      flight.end = this.landingView(place, better)
       this.requestPaint()
     })
     await Promise.race([Promise.all([...photos, linedUp]), wait(LONGEST_WAIT_MS)])
     if (this.flight === flight) this.fly(flight)
   }
 
-  zoomBy(levels: number) {
+  /** Zooms in, or out if `levels` is negative. The spot `around`, in pixels from the middle, stays where it is. */
+  zoomBy(levels: number, [right, down]: Point = [0, 0]) {
     this.landNow()
     const zoom = Math.max(FURTHEST_ZOOM, Math.min(CLOSEST_ZOOM, this.view.zoom + levels))
+    this.moveBy(-right, -down)
     this.view = { ...this.view, zoom }
-    this.requestPaint()
+    this.moveBy(right, down)
   }
 
   /** Whether the drawing stays on top of the photo. */
@@ -107,18 +142,34 @@ export class SatelliteMap {
     this.requestPaint()
   }
 
+  /** For while something else is being drawn on top. */
+  hideOutline(hide: boolean) {
+    this.outlineHidden = hide
+    this.requestPaint()
+  }
+
   /** Straight above the place, close enough to fill the frame, and turned the way the drawing is. */
   private landingView(place: Place, [x, y]: Point): View {
-    const { width, height } = this.frame
+    const { covered } = this
+    const width = this.frame.width || 300
+    const height = this.frame.height || 300
+    const pixels = Math.min(
+      Math.min(width, height) * PLACE_FILLS,
+      Math.min(width - covered.right, height - covered.bottom) * MOST_OF_CLEAR_PART,
+    )
     const metres = furthestReach(place.points) * place.size
-    const pixels = (Math.min(width, height) || 300) * PLACE_FILLS
     const { turn } = place.fit
-    return {
+    const view = {
       x,
       y,
       zoom: Math.min(CLOSEST_LANDING, zoomForScale(place.latitude, pixels / metres)),
       turn: Math.atan2(Math.sin(turn), Math.cos(turn)), // the short way round
     }
+
+    // In the middle of the frame if it fits there, or else just far enough aside.
+    const aside = (size: number, hidden: number) =>
+      Math.max(0, Math.min(hidden / 2, pixels + hidden - size / 2))
+    return moved(view, -aside(width, covered.right), -aside(height, covered.bottom))
   }
 
   private fly(flight: Flight) {
@@ -148,31 +199,8 @@ export class SatelliteMap {
     this.drawingStrength = 0
   }
 
-  private listenForDragging() {
-    const { canvas } = this
-    let last: Point | null = null
-    canvas.onpointerdown = (event) => {
-      if (event.pointerType !== 'mouse') return // on a phone, dragging scrolls the page
-      this.landNow()
-      last = [event.clientX, event.clientY]
-      canvas.setPointerCapture(event.pointerId)
-    }
-    canvas.onpointermove = (event) => {
-      if (!last) return
-      this.moveBy(event.clientX - last[0], event.clientY - last[1])
-      last = [event.clientX, event.clientY]
-    }
-    canvas.onpointerup = canvas.onpointercancel = () => (last = null)
-  }
-
   private moveBy(right: number, down: number) {
-    const { x, y, zoom, turn } = this.view
-    const world = worldWidth(zoom)
-    this.view = {
-      ...this.view,
-      x: x - (right * Math.cos(turn) + down * Math.sin(turn)) / world,
-      y: y - (down * Math.cos(turn) - right * Math.sin(turn)) / world,
-    }
+    this.view = moved(this.view, right, down)
     this.requestPaint()
   }
 
@@ -201,7 +229,7 @@ export class SatelliteMap {
     context.save()
     context.rotate(view.turn)
     paintPhotos(context, frame, view, this.photos, this.stage === 'flying' ? this.flight : null)
-    if (subject) {
+    if (subject && !this.outlineHidden) {
       paintOutline(context, view, subject.place, subject.position, this.outlineStrength)
     }
     context.restore()
@@ -210,10 +238,18 @@ export class SatelliteMap {
       // Until landing, the drawing hangs still where the place is going to be, while the ground comes up to meet it.
       const restingView = this.stage !== 'landed' && this.flight ? this.flight.end : view
       const strength = this.drawingKept ? DRAWING_KEPT : DRAWING_IN_FLIGHT * this.drawingStrength
-      context.rotate(restingView.turn)
-      paintDrawing(context, restingView, subject.place, subject.position, subject.drawing, strength)
+      paintDrawing(context, subject.drawing, this.drawingPlacement(subject, restingView), strength)
     }
     this.onTurn(view.turn)
+  }
+
+  /** On top of the place, or still on the way there. */
+  private drawingPlacement({ place, position, glide }: Subject, view: View): ScreenPlacement {
+    const onPlace = placementOnPlace(place, position, view)
+    const progress = glide ? (performance.now() - glide.start) / GLIDE_MS : 1
+    if (!glide || progress >= 1) return onPlace
+    this.requestPaint()
+    return between(glide.from, onPlace, slowDown(progress))
   }
 
   private loadPhotosInView() {
@@ -222,5 +258,19 @@ export class SatelliteMap {
     for (const tile of tilesInView(this.view, level, width, height)) this.photos.load(tile)
   }
 }
+
+/** The view after dragging the photo this many pixels. */
+function moved(view: View, right: number, down: number): View {
+  const world = worldWidth(view.zoom)
+  const cos = Math.cos(view.turn)
+  const sin = Math.sin(view.turn)
+  return {
+    ...view,
+    x: view.x - (right * cos + down * sin) / world,
+    y: view.y - (down * cos - right * sin) / world,
+  }
+}
+
+const slowDown = (t: number) => 1 - (1 - t) ** 3
 
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))

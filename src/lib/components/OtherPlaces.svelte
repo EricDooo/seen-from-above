@@ -21,79 +21,120 @@
       corners.push(`${x.toFixed(2)},${y.toFixed(2)}`)
       reach = Math.max(reach, Math.abs(x), Math.abs(y))
     }
+    reach *= 1.06 // room for the line itself
     return { corners: corners.join(' '), frame: `${-reach} ${-reach} ${2 * reach} ${2 * reach}` }
   }
 </script>
 
-<div class="places">
+<section aria-label="Places shaped like it">
   {#each places as place (place.id)}
     {@const { corners, frame } = thumbnail(place)}
+    {@const name = place.name || kindName(place.kind)}
     <button
-      style:--colour="var(--{place.kind})"
+      title={name}
+      aria-label={place.town ? `${name}, ${place.town}` : name}
       aria-current={place.id === current?.id}
       onclick={() => onpick(place)}
     >
       <svg viewBox={frame} aria-hidden="true"><polygon points={corners} /></svg>
-      <span>{place.name || kindName(place.kind)}</span>
-      <small>{place.town}</small>
+      <span>
+        {name}
+        {#if place.town}<small>{place.town}</small>{/if}
+      </span>
     </button>
   {/each}
-</div>
+</section>
 
 <style>
-  .places {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr));
-    gap: 0.5rem;
+  section {
+    padding: 0.75rem 0;
+    background: rgb(11 18 32 / 0.55);
+    overflow-y: auto;
+    scrollbar-color: rgb(255 255 255 / 0.35) transparent;
+    scrollbar-width: thin;
   }
 
   button {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 3rem minmax(0, 1fr);
+    gap: 0.8rem;
     align-items: center;
-    min-width: 0;
-    padding: 0.45rem 0.3rem;
-    font-size: 0.82rem;
-    line-height: 1.2;
+    width: 100%;
+    padding: 0.4rem 0.9rem;
+    color: var(--on-photo);
+    background: none;
+    border-radius: 0;
+    font-size: 0.87rem;
+    line-height: 1.25;
+    text-align: left;
     white-space: normal;
-    text-align: center;
+  }
+
+  button:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.14);
+  }
+
+  /* Real places are lines, and drawings are solid, here as well as on the photo. */
+  svg {
+    width: 3rem;
+    height: 3rem;
+    fill: none;
+    stroke: var(--on-photo);
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+  }
+
+  polygon {
+    vector-effect: non-scaling-stroke;
   }
 
   button[aria-current='true'] {
-    border-color: var(--ink);
-    box-shadow: inset 0 0 0 1px var(--ink);
+    color: var(--found);
   }
 
-  svg {
-    width: 4.2rem;
-    height: 4.2rem;
-    fill: var(--colour);
+  button[aria-current='true'] svg {
+    stroke: var(--found);
+    stroke-width: 2.5;
   }
 
   span {
     display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
     overflow-wrap: anywhere;
   }
 
   small {
-    color: var(--soft);
-    font-size: 0.78rem;
+    display: block;
+    color: var(--on-photo-soft);
+    font-size: 0.8rem;
   }
 
-  /* On a phone: one row that scrolls sideways. */
+  /* On a phone: one row of outlines that scrolls sideways. The name of the current one is above it. */
   @media (max-width: 760px) {
-    .places {
-      grid-template-columns: none;
-      grid-auto-flow: column;
-      grid-auto-columns: 7rem;
-      overflow-x: auto;
-      padding: 3px;
-      margin: -3px;
-      scrollbar-width: thin;
+    section {
+      display: flex;
+      padding: 0 0.35rem;
+      background: none;
+      overflow: auto hidden;
+      scrollbar-width: none;
+    }
+
+    button {
+      display: block;
+      flex: none;
+      width: auto;
+      padding: 0.6rem 0.65rem;
+    }
+
+    svg {
+      display: block;
+    }
+
+    span {
+      display: none;
     }
   }
 </style>

@@ -5,6 +5,8 @@ import { polygon } from '#lib/drawing/region.ts'
 import { normalise } from '#lib/geometry.ts'
 import { findShift, isBelievable, type Picture } from '#lib/satellite/align.ts'
 import { Flight } from '#lib/satellite/flight.ts'
+import { between, placementOnPaper, placementOnPlace } from '#lib/satellite/placement.ts'
+import type { Place } from '#lib/search/places.ts'
 import {
   mapPosition,
   pixelsPerMetre,
@@ -69,6 +71,40 @@ describe('the map', () => {
   })
 })
 
+describe('where the drawing lies', () => {
+  const photo = { left: 0, top: 0, width: 1000, height: 600 }
+
+  test('on the paper: where it was drawn, seen from the middle of the photo', () => {
+    // A square of 40 by 40, a quarter of the way along a board of 200, which is shown twice as big.
+    const square: [number, number][] = [[29.5, 29.5], [69.5, 29.5], [69.5, 69.5], [29.5, 69.5]] // prettier-ignore
+    const paper = { left: 300, top: 100, width: 400, height: 400 }
+    const { x, y, scale } = placementOnPaper(square, 200, paper, photo)
+    expect(x).toBeCloseTo(300 + 100 - 500)
+    expect(y).toBeCloseTo(100 + 100 - 300)
+    expect(scale).toBeCloseTo(80)
+  })
+
+  test('on the place: upright, because the photo is turned to match it', () => {
+    const position = mapPosition(2.4, 6.4)
+    const fit = { score: 5, turn: 1.2, scale: 1, dx: 0, dy: 0 }
+    const place = { latitude: 6.4, size: 50, fit } as Place
+    const view: View = { x: position[0], y: position[1], zoom: 18, turn: 1.2 }
+    const placement = placementOnPlace(place, position, view)
+    expect(placement.x).toBeCloseTo(0)
+    expect(placement.y).toBeCloseTo(0)
+    expect(placement.turn).toBeCloseTo(0)
+    expect(placement.scale).toBeCloseTo(50 * pixelsPerMetre(6.4, 18))
+  })
+
+  test('glides from one to the other', () => {
+    const from = { x: 0, y: 10, scale: 100, turn: 0 }
+    const to = { x: 50, y: 30, scale: 200, turn: 0.4 }
+    expect(between(from, to, 0)).toEqual(from)
+    expect(between(from, to, 0.5)).toEqual({ x: 25, y: 20, scale: 150, turn: 0.2 })
+    expect(between(from, to, 1)).toEqual(to)
+  })
+})
+
 describe('the flight', () => {
   const [x, y] = mapPosition(12.49, 41.89)
   const end: View = { x, y, zoom: 18.4, turn: 2 }
@@ -89,7 +125,7 @@ describe('the flight', () => {
 
   // Photos have a monthly limit. If this fails, a change made every search use more of it.
   test('needs few photos', () => {
-    expect(new Flight(end, 18, false).tilesNeeded(1000, 690).length).toBeLessThan(75)
-    expect(new Flight(end, 18, false).tilesNeeded(343, 450).length).toBeLessThan(40)
+    expect(new Flight(end, 18, false).tilesNeeded(1280, 720).length).toBeLessThan(75)
+    expect(new Flight(end, 18, false).tilesNeeded(375, 640).length).toBeLessThan(40)
   })
 })

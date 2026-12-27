@@ -9,10 +9,10 @@ const FADE_MS = 900
 const LEVELS_DOWN = 11
 const LOWEST_START = 3
 
-/** Photos have a monthly limit, so the way down only uses every other level... */
-const LEVEL_STEP = 2
-/** ...and those come in a little late, already enlarged. They are only seen in passing, and it saves a third. */
-const LATE_BY = 0.8
+/** Photos have a monthly limit, so the way down only uses every third level... */
+const LEVEL_STEP = 3
+/** ...and those come in a little late, already enlarged. They are only seen in passing, and it saves a lot. */
+const LATE_BY = 1
 
 /** What a moment of the flight looks like. */
 export interface Moment {

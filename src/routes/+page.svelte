@@ -1,28 +1,36 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
   import { onMount } from 'svelte'
-  import DrawingBoard from '#lib/components/DrawingBoard.svelte'
+  import { fade } from 'svelte/transition'
   import ExampleShapes from '#lib/components/ExampleShapes.svelte'
   import KindFilter from '#lib/components/KindFilter.svelte'
   import OtherPlaces from '#lib/components/OtherPlaces.svelte'
+  import PhotoCredit from '#lib/components/PhotoCredit.svelte'
   import PlaceDetails from '#lib/components/PlaceDetails.svelte'
   import SatellitePhoto from '#lib/components/SatellitePhoto.svelte'
+  import ThemeButton from '#lib/components/ThemeButton.svelte'
+  import TracingPaper from '#lib/components/TracingPaper.svelte'
   import { Drawing } from '#lib/drawing/drawing.svelte.ts'
   import { EXAMPLES, findExample } from '#lib/drawing/examples.ts'
+  import { MASK_SIZE } from '#lib/drawing/strokes.ts'
   import { Finder } from '#lib/finder.svelte.ts'
   import type { Kind } from '#lib/kinds.ts'
+  import { placementOnPaper, type ScreenPlacement } from '#lib/satellite/placement.ts'
+  import type { Place } from '#lib/search/places.ts'
   import { readLink, writeLink } from '#lib/sharing.ts'
   import { theme } from '#lib/theme.svelte.ts'
   import type { PageProps } from './$types'
 
   let { data }: PageProps = $props()
 
-  const PHONE_WIDTH = 760
-
   const drawing = new Drawing()
   const finder = new Finder()
+  /** Whether the tracing paper lies on the photo. */
+  let isDrawing = $state(false)
   let keepDrawing = $state(false)
-  let result: HTMLElement
+  /** Where on the photo the drawing was made, so that it can glide from there onto the place. */
+  let drawnAt = $state.raw<ScreenPlacement | null>(null)
+  let photo: HTMLElement
 
   /** The address that opens this drawing and this place again. */
   const link = $derived(
@@ -33,7 +41,7 @@
 
   onMount(() => theme.follow())
   onMount(() => {
-    finder.load().then((loaded) => loaded && showFirstPlace())
+    finder.load().then((loaded) => loaded && !isDrawing && showFirstPlace())
     return () => finder.stop()
   })
 
@@ -57,37 +65,53 @@
     else if (shared?.region) drawing.useShared(shared.region)
     else return false
 
+    isDrawing = false
     finder.kinds = shared!.kinds
     find(shared!.place)
     return true
   }
 
-  function find(askedFor: string | null = null) {
+  /** Looks for places shaped like the drawing. */
+  async function find(askedFor: string | null = null) {
     const { outline, example } = drawing
-    if (!outline || !finder.isReady) return
-    if (drawing.isTooSmall) {
-      finder.say('Too small to match', 'Draw something bigger, or join the lines up.')
-      return
-    }
-    finder.find(outline, example?.name ?? null, askedFor ?? example?.place ?? null)
+    if (!outline || drawing.isTooSmall) return
+    drawnAt = null
+    await finder.find(outline, example?.name ?? null, askedFor ?? example?.place ?? null)
   }
 
-  /** For the buttons that start a search. On a phone the photo is further down, so go there. */
-  function findAndLook() {
-    find()
-    if (innerWidth > PHONE_WIDTH) return
-    const prefersStill = matchMedia('(prefers-reduced-motion: reduce)').matches
-    result.scrollIntoView({ behavior: prefersStill ? 'auto' : 'smooth' })
+  /** The paper stays until a place is found. Then the drawing leaves it, from the spot where it was drawn. */
+  async function findDrawing(paper: DOMRect) {
+    const search = find()
+    drawnAt = placementOnPaper(
+      drawing.outline!.polygon,
+      MASK_SIZE,
+      paper,
+      photo.getBoundingClientRect(),
+    )
+    await search
+    if (finder.place) isDrawing = false
   }
 
   function pickExample(name: string) {
+    isDrawing = false
     drawing.useExample(findExample(name)!)
-    findAndLook()
+    find()
+  }
+
+  function pickPlace(place: Place) {
+    drawnAt = null
+    finder.select(place)
   }
 
   function toggleKind(kind: Kind) {
     finder.toggleKind(kind)
-    if (finder.places.length) find()
+    if (finder.places.length && !isDrawing) find()
+  }
+
+  function putPaperAway() {
+    isDrawing = false
+    // The paper was taken out before there was anything to see.
+    if (finder.isReady && !finder.places.length) showFirstPlace()
   }
 </script>
 
@@ -99,146 +123,187 @@
   />
 </svelte:head>
 
-<svelte:window onhashchange={() => finder.isReady && openLink()} />
+<svelte:window
+  onhashchange={() => finder.isReady && openLink()}
+  onkeydown={({ key }) => key === 'Escape' && isDrawing && putPaperAway()}
+/>
 
-<div class="page">
+<div class="page" class:drawing={isDrawing}>
   <header>
     <h1>Seen from Above</h1>
     <p>Draw something. Find the real place shaped like it.</p>
-    <button class="theme" onclick={() => theme.toggle()}>
-      {theme.current === 'dark' ? 'Light theme' : 'Dark theme'}
-    </button>
   </header>
 
-  <main>
-    <section aria-labelledby="drawing-heading">
-      <h2 id="drawing-heading">Your drawing</h2>
-      <DrawingBoard {drawing} />
-      <div class="actions">
-        <button
-          class="find"
-          disabled={!drawing.outline || !finder.isReady || finder.isSearching}
-          onclick={findAndLook}
-        >
-          Find the place
-        </button>
-        {#if !drawing.isReadyMade}
-          <button disabled={!drawing.strokes.length} onclick={() => drawing.undo()}>Undo</button>
-        {/if}
-        <button disabled={!drawing.outline} onclick={() => drawing.clear()}>Clear</button>
-      </div>
-
-      <h3 id="examples-heading">Or try one</h3>
-      <ExampleShapes
-        silhouettes={data.silhouettes}
-        selected={drawing.example?.name ?? null}
-        onpick={pickExample}
+  <main bind:this={photo}>
+    <SatellitePhoto
+      place={finder.place}
+      drawing={finder.drawing}
+      {drawnAt}
+      {keepDrawing}
+      isCovered={isDrawing}
+    />
+    {#if isDrawing}
+      <TracingPaper
+        {drawing}
+        canFind={finder.isReady && !finder.isSearching}
+        message={finder.place ? '' : `${finder.message.title} ${finder.message.detail}`}
+        onfind={findDrawing}
       />
-    </section>
-
-    <section aria-labelledby="place-heading" bind:this={result}>
-      <h2 id="place-heading">The real place</h2>
-      <SatellitePhoto place={finder.place} drawing={finder.drawing} {keepDrawing} />
-      <PlaceDetails place={finder.place} message={finder.message} {link} bind:keepDrawing />
-
-      {#if finder.places.length}
-        <h3>Other places that look like it</h3>
-        <OtherPlaces
-          places={finder.places}
-          current={finder.place}
-          onpick={(place) => finder.select(place)}
-        />
-      {/if}
-
-      <h3 id="kinds-heading">Search in</h3>
-      <KindFilter chosen={finder.kinds} ontoggle={toggleKind} />
-    </section>
+    {:else}
+      <div class="found" transition:fade={{ duration: 220 }}>
+        <PlaceDetails place={finder.place} message={finder.message} {link} bind:keepDrawing />
+        <OtherPlaces places={finder.places} current={finder.place} onpick={pickPlace} />
+      </div>
+    {/if}
+    <PhotoCredit />
   </main>
 
-  <footer>
-    Outlines &copy; <a href="https://www.openstreetmap.org/copyright">
-      OpenStreetMap contributors
-    </a>. The satellite photos are for viewing here only: by using them you agree to follow
-    <a href="https://www.esri.com/en-us/legal/requirements/arcgis-location-platform-agreement">
-      Esri's terms
-    </a>. Your drawing stays in your browser unless you share its link.
-  </footer>
+  <div class="bar">
+    {#if isDrawing}
+      <button onclick={putPaperAway}>Back to photo</button>
+    {:else}
+      <button class="main" onclick={() => (isDrawing = true)}>Draw your own</button>
+    {/if}
+    <ExampleShapes
+      silhouettes={data.silhouettes}
+      selected={typeof finder.lastSearch?.drawing === 'string' ? finder.lastSearch.drawing : null}
+      onpick={pickExample}
+    />
+    <KindFilter chosen={finder.kinds} ontoggle={toggleKind} />
+    <ThemeButton />
+  </div>
 </div>
 
 <style>
   .page {
+    /* How high the credits at the bottom of the photo are. */
+    --strip: 26px;
+    /* How wide the list of places is. */
+    --list: 248px;
+    position: relative;
     display: flex;
     flex-direction: column;
-    max-width: 96.5rem;
-    min-height: 100vh;
-    margin: 0 auto;
-    padding: 1.25rem 1.25rem 0.75rem;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 18rem;
+    overflow: hidden;
   }
 
   header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.15rem 1rem;
-    margin-bottom: 0.9rem;
+    position: absolute;
+    top: 1.25rem;
+    left: 1.5rem;
+    z-index: 2;
+    color: var(--on-photo);
+    text-shadow: 0 1px 10px rgb(11 18 32 / 0.7);
+    pointer-events: none;
+  }
+
+  .drawing header {
+    color: var(--ink);
+    text-shadow: none;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    line-height: 1.3;
   }
 
   header p {
-    margin: 0;
-    color: var(--soft);
-    font-size: 1.05rem;
-  }
-
-  .theme {
-    margin-left: auto;
-    align-self: center;
+    max-width: 15rem;
+    margin: 0.2rem 0 0;
   }
 
   main {
+    position: relative;
     flex: 1;
+    min-height: 0;
+    color: var(--on-photo);
+    overflow: hidden;
+  }
+
+  .drawing main {
+    color: var(--ink);
+  }
+
+  /* Lies over the photo, but lets the pointer through to it. */
+  .found {
+    position: absolute;
+    inset: 0 0 var(--strip);
     display: grid;
-    grid-template-columns: 20rem minmax(0, 1fr);
-    align-content: start;
-    gap: 1.25rem 1.5rem;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--list);
+    background:
+      linear-gradient(to top, rgb(11 18 32 / 0.72), transparent 15rem),
+      linear-gradient(rgb(11 18 32 / 0.55), transparent 9rem);
+    pointer-events: none;
   }
 
-  .actions {
+  .found > :global(*) {
+    pointer-events: auto;
+  }
+
+  .bar {
+    position: relative;
+    z-index: 2;
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.65rem;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 6px 1rem 6px 1.5rem;
+    background: var(--paper);
   }
 
-  .find {
-    flex: 1;
-    color: var(--ground);
-    background: var(--ink);
-    border-color: var(--ink);
-    font-weight: 600;
+  .bar > button {
+    width: 10.5rem;
   }
 
-  footer {
-    margin-top: 1.5rem;
-    color: var(--soft);
-    font-size: 0.82rem;
+  /* A phone on its side. */
+  @media (max-height: 520px) {
+    header p {
+      display: none;
+    }
   }
 
   @media (max-width: 760px) {
-    .page {
-      padding: 1rem 1rem 0.75rem;
-    }
-
     header {
-      align-items: center;
+      top: 0.75rem;
+      left: 1rem;
     }
 
     header p {
-      order: 1;
-      flex-basis: 100%;
+      max-width: none;
+      margin: 0;
+      font-size: min(0.9rem, 3.75vw);
     }
 
-    main {
-      grid-template-columns: minmax(0, 1fr);
+    .drawing header p {
+      display: none;
+    }
+
+    .found {
+      grid-template: 1fr auto / minmax(0, 1fr);
+      background:
+        linear-gradient(to top, rgb(11 18 32 / 0.85), rgb(11 18 32 / 0.6) 11rem, transparent 18rem),
+        linear-gradient(rgb(11 18 32 / 0.6), transparent 7rem);
+    }
+
+    .bar {
+      flex-wrap: wrap;
+      gap: 0 0.25rem;
+      padding: 0 1rem 10px;
+    }
+
+    .bar > button {
+      flex: 1 0 auto;
+      width: auto;
+    }
+
+    /* The shapes get a row of their own. */
+    .bar > :global(.examples) {
+      flex: 0 0 calc(100% + 2rem);
+      order: -1;
+      margin: 0 -1rem;
+      padding: 0 0.5rem;
     }
   }
 </style>

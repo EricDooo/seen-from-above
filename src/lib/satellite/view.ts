@@ -34,6 +34,12 @@ export function mapPosition(longitude: number, latitude: number): Point {
 /** How many pixels wide the whole world is. */
 export const worldWidth = (zoom: number) => TILE_SIZE * 2 ** zoom
 
+/** How far a spot is from the middle of the frame, in pixels, before the frame is turned. */
+export const onScreen = ([x, y]: Point, view: View): Point => [
+  (x - view.x) * worldWidth(view.zoom),
+  (y - view.y) * worldWidth(view.zoom),
+]
+
 export const pixelsPerMetre = (latitude: number, zoom: number) =>
   worldWidth(zoom) / (EARTH_AROUND * Math.cos(radians(latitude)))
 

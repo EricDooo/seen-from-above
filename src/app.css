@@ -1,41 +1,30 @@
 /* Colours and the look of the basic elements. Everything else is in the components. */
 
+/* The bar and the tracing paper follow the theme. Words on the photo are always light, since the photo is dark. */
 :root {
-  --ground: #dfe9e2;
-  --sheet: #fbfdfb;
-  --ink: #123c3a;
-  --soft: #4b6866;
-  --rule: #b5c9c0;
-  --draw: #e2512f;
+  --paper: #ffffff;
+  --ink: #17233b;
+  --soft: #56647d;
+  --rule: #d3dbe7;
+  /* Your drawing, and the button that starts one. The magenta of flight charts, which no roof or lawn has. */
+  --draw: #d3136b;
+  --on-draw: #ffffff;
 
-  /* One for each kind of place, named as in src/lib/kinds.ts. */
-  --building: #b8452c;
-  --swimming_pool: #0b8ea0;
-  --bunker: #b98a1c;
-  --park: #3f7d3a;
-  --castle: #7a4fa3;
-
-  --credit: #ffffffd9;
-  --credit-ink: #323232;
+  --night: #0b1220;
+  --on-photo: #ffffff;
+  --on-photo-soft: #d5deea;
+  /* The outline of the real place. */
+  --found: #ffea4d;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --ground: #0d2422;
-  --sheet: #15312f;
-  --ink: #e6f1ec;
-  --soft: #9dbab3;
-  --rule: #2d4f4b;
-  --draw: #ff7a55;
-
-  --building: #f08a70;
-  --swimming_pool: #4cc9da;
-  --bunker: #e8bf58;
-  --park: #86c57c;
-  --castle: #c3a1ea;
-
-  --credit: #0c1f1ee6;
-  --credit-ink: #dce8e2;
+  --paper: #121a2a;
+  --ink: #eef3fb;
+  --soft: #9fafc8;
+  --rule: #2c3a54;
+  --draw: #ff6bab;
+  --on-draw: #22040f;
   color-scheme: dark;
 }
 
@@ -46,54 +35,32 @@
 body {
   margin: 0;
   color: var(--ink);
-  background: var(--ground);
+  background: var(--night);
   font:
-    16px/1.45 Bahnschrift,
-    'DIN Alternate',
-    'Avenir Next',
+    15px/1.4 B612,
     system-ui,
     sans-serif;
 }
 
-h1 {
-  margin: 0;
-  font-size: clamp(1.7rem, 3.4vw, 2.4rem);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
-h2,
-h3 {
-  margin: 0 0 0.4rem;
-  color: var(--soft);
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-h3 {
-  margin-top: 1.1rem;
-}
-
 a {
   color: inherit;
+  text-underline-offset: 0.2em;
 }
 
 button {
-  min-height: 2.6rem;
-  padding: 0.45rem 0.85rem;
-  color: inherit;
-  background: var(--sheet);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-radius: 4px;
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  border-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 12%, var(--paper));
 }
 
 button:disabled {
@@ -101,8 +68,18 @@ button:disabled {
   cursor: default;
 }
 
-button:focus-visible,
-a:focus-visible {
-  outline: 3px solid var(--draw);
+button.main {
+  color: var(--on-draw);
+  background: var(--draw);
+  font-weight: 700;
+}
+
+button.main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 18%, var(--draw));
+}
+
+:focus-visible {
+  outline: 3px solid var(--found);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--night);
 }

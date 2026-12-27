@@ -22,9 +22,7 @@ export class Drawing {
     return outlineOfStrokes(this.strokes)
   })
   readonly isReadyMade = $derived(this.example !== null || this.shared !== null)
-  readonly isTooSmall = $derived(
-    this.outline !== null && this.outline.area < MASK_SIZE * MASK_SIZE * SMALLEST_SHARE,
-  )
+  readonly isTooSmall = $derived((this.outline?.area ?? 0) < MASK_SIZE * MASK_SIZE * SMALLEST_SHARE)
 
   clear() {
     this.strokes = []

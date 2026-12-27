@@ -2,12 +2,13 @@ import type { Point } from '../geometry.ts'
 import type { Place } from '../search/places.ts'
 import type { Flight } from './flight.ts'
 import type { PhotoStore } from './photos.ts'
+import type { ScreenPlacement } from './placement.ts'
 import {
+  onScreen,
   pixelsPerMetre,
   SHARPEST_LEVEL,
   tilesInView,
   tileWidth,
-  worldWidth,
   type View,
 } from './view.ts'
 
@@ -19,9 +20,10 @@ export interface Frame {
   height: number
 }
 
-const DARK = '#0c1f1e'
-const OUTLINE = '#fff36b'
-const DRAWING = '#ff6b3d'
+// The same in both themes, since the photo is.
+const DARK = '#0b1220'
+const OUTLINE = '#ffea4d'
+const DRAWING = '#ff2f8f'
 
 /** Less sharp levels painted underneath, to fill the gaps while sharper ones load. */
 const LEVELS_BELOW = 6
@@ -84,25 +86,18 @@ export function paintOutline(
   context.globalAlpha = 1
 }
 
-/** Paints the drawing on top of the place it matches. */
+/** Paints the drawing: x, y pairs, with an area of 1. */
 export function paintDrawing(
   context: Context,
-  view: View,
-  place: Place,
-  position: Point,
   drawing: Float32Array,
+  { x, y, scale, turn }: ScreenPlacement,
   strength: number,
 ) {
   if (!strength) return
-  const { turn, scale, dx, dy } = place.fit
-  const drawingScale = (place.size * pixelsPerMetre(place.latitude, view.zoom)) / scale
-
-  // The fit says how the outline lies on the drawing. Here the outline stays put, so do it all backwards.
   context.save()
-  context.translate(...onScreen(position, view))
-  context.rotate(-turn)
-  context.scale(drawingScale, drawingScale)
-  context.translate(-dx, -dy)
+  context.translate(x, y)
+  context.rotate(turn)
+  context.scale(scale, scale)
   context.beginPath()
   for (let i = 0; i < drawing.length; i += 2) context.lineTo(drawing[i], drawing[i + 1])
   context.closePath()
@@ -120,8 +115,3 @@ export function startPainting(context: Context, frame: Frame, sharpness: number)
   context.translate(frame.width / 2, frame.height / 2)
   context.imageSmoothingQuality = 'high'
 }
-
-const onScreen = ([x, y]: Point, view: View): Point => [
-  (x - view.x) * worldWidth(view.zoom),
-  (y - view.y) * worldWidth(view.zoom),
-]
