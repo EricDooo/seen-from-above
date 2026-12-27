@@ -2,7 +2,10 @@
 import { align, believable } from './align.js';
 const TILE = 256, EARTH = 40075016.686, MAX = 19, STEP = 2, KEY = import.meta.env.VITE_ESRI_KEY;
 // With a key, photos count towards the free monthly allowance. Without one, Esri's older address is used, for trying things out only.
-const url = (z, x, y) => `https://${KEY ? 'ibasemaps-api.arcgis.com/arcgis' : 'server.arcgisonline.com/ArcGIS'}/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?blankTile=false${KEY ? `&token=${KEY}` : ''}`;
+const PHOTOS = `https://${KEY ? 'ibasemaps-api.arcgis.com/arcgis' : 'server.arcgisonline.com/ArcGIS'}/rest/services/World_Imagery/MapServer`, TOKEN = KEY ? `&token=${KEY}` : '';
+const url = (z, x, y) => `${PHOTOS}/tile/${z}/${y}/${x}?blankTile=false${TOKEN}`;
+// Esri requires its photo suppliers to be named on the map, and the list changes, so ask for the current one.
+export const suppliers = () => fetch(`${PHOTOS}?f=json${TOKEN}`).then(r => r.json()).then(r => r.copyrightText);
 const ease = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
 export class Sky {
   constructor(canvas, onTurn) {

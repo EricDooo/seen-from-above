@@ -1,4 +1,4 @@
-import { trace } from './match.js'; import { EXAMPLES, raster } from './examples.js'; import { Sky } from './map.js';
+import { trace } from './match.js'; import { EXAMPLES, raster } from './examples.js'; import { Sky, suppliers } from './map.js';
 const $ = id => document.getElementById(id), N = 200, SIZE = 400, board = $('board'), g = board.getContext('2d');
 const KINDS = { building: ['Buildings', 'Building'], swimming_pool: ['Swimming pools', 'Swimming pool'], bunker: ['Golf bunkers', 'Golf bunker'], park: ['Parks', 'Park'], castle: ['Castles and forts', 'Castle or fort'] };
 let strokes = [], example = null, shape = null, current = null, count = 0, job = 0, results = [];
@@ -33,6 +33,8 @@ board.onpointerup = board.onpointercancel = () => { if (!current) return; stroke
 $('undo').onclick = () => { strokes.pop(); reshape(); };
 $('clear').onclick = () => { strokes = []; example = null; mark(); reshape(); };
 $('find').onclick = () => find();
+suppliers().then(names => { if (names) $('sources').textContent = names; }).catch(() => {});
+$('all').onclick = e => { const open = $('all').parentElement.classList.toggle('open'); e.target.setAttribute('aria-expanded', open); e.target.textContent = open ? 'Less' : 'More'; };
 $('in').onclick = () => sky.zoom(1); $('out').onclick = () => sky.zoom(-1);
 
 // ---- choices ----

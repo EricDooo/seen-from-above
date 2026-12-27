@@ -19,6 +19,8 @@ main { display:grid; grid-template-columns:repeat(2, var(--side)); justify-conte
 .zoom { position:absolute; right:.6rem; top:.6rem; display:grid; gap:.3rem; }
 .zoom button { width:2.5rem; min-height:2.5rem; padding:0; font-size:1.25rem; background:#0c1f1ecc; color:#fff; border-color:#ffffff55; }
 #north { position:absolute; left:.7rem; top:.6rem; color:#fff; font-size:.75rem; display:grid; justify-items:center; line-height:1.1; filter:drop-shadow(0 1px 2px #000); }
+.credit { position:absolute; inset:auto 0 0; display:flex; flex-wrap:wrap; gap:0 .5rem; padding:.2rem .5rem; background:#ffffffd9; color:#323232; font:12px/1.35 "Avenir Next","Helvetica Neue",Helvetica,Arial,sans-serif; }
+.credit button { display:none; min-height:0; padding:0; border:0; background:none; font:inherit; text-decoration:underline; }
 .row, .chips { display:flex; flex-wrap:wrap; gap:.5rem; }
 .row { margin-top:.65rem; }
 button { font:inherit; color:inherit; background:var(--sheet); border:1px solid var(--rule); border-radius:8px; padding:.45rem .85rem; min-height:2.6rem; cursor:pointer; white-space:nowrap; }
@@ -44,4 +46,5 @@ button:disabled { opacity:.45; cursor:default; }
 #others small { color:var(--soft); font-size:.78rem; }
 footer { margin-top:1.5rem; font-size:.82rem; color:var(--soft); }
 a { color:inherit; }
-@media (max-width:760px) { :root { --side:100%; } body { padding:1rem 1rem .75rem; } main { grid-template-columns:minmax(0, 1fr); } .extras { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:760px) { :root { --side:100%; } body { padding:1rem 1rem .75rem; } main { grid-template-columns:minmax(0, 1fr); } .extras { grid-template-columns:minmax(0, 1fr); }
+  .credit:not(.open) { flex-wrap:nowrap; } .credit:not(.open) span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; } .credit a { white-space:nowrap; } .credit button { display:block; } }
