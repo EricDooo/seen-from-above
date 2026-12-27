@@ -1,87 +1,370 @@
-"""Turn raw OpenStreetMap outlines into the compact files the website loads (data/shapes.bin and data/names.bin, both gzipped).
-Usage: python tools/build_data.py <folder with castle, famous, bunker and towns .tsv.gz>     (raw/sample.jsonl.gz is always added)
-raw/useful.txt.gz lists the outlines that came closest to 420 emoji, symbol and letter shapes. Those are always kept.
-Each outline becomes 48 evenly spaced points, centred and scaled to area 1. Points are stored as whole numbers from -127 to 127, where 127 means that outline's own reach."""
-import cv2, gzip, json, pathlib, re, sys
+"""Builds the two files the website loads, data/shapes.bin and data/names.bin, from raw OpenStreetMap outlines.
+
+Usage: python tools/build_data.py <folder with castle, famous, bunker and towns .tsv.gz>
+
+raw/sample.jsonl.gz is always added. raw/useful.txt.gz lists the outlines that came closest to 420 emoji, symbol
+and letter shapes, and those are always kept.
+
+Each outline becomes 48 evenly spaced points around its middle, stored as whole numbers from -127 to 127, where
+127 is as far as that outline reaches. src/lib/search/outlines.ts reads the result.
+"""
+
+import gzip
+import json
+import re
+import sys
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from typing import NamedTuple
+
+import cv2
 import numpy as np
-K, REACH, PLAIN = 48, 3.15, 150                     # PLAIN: how many near-rectangles to keep per type, spread over proportions
-TYPES = ['building', 'swimming_pool', 'bunker', 'park', 'castle']
-TOTAL = 300000                                       # how many outlines the site holds
 
-def outline(g):
-    """(points, lon, lat, size, perimeter, reach, rectangle proportions or 0) for one ring of [lon, lat], or None."""
-    g = g[:-1] if len(g) > 1 and (g[0] == g[-1]).all() else g
-    if len(g) < 3: return None
-    (lon0, lat0), k = g.mean(0), 111320; cos = np.cos(np.radians(lat0)); q = np.c_[(g[:, 0] - lon0) * cos, lat0 - g[:, 1]] * k      # metres, north up
-    m = cv2.moments((q * 100).astype('f4').reshape(-1, 1, 2)); area = abs(m['m00']) / 1e4
-    if not 6 <= area < 5e7: return None
-    c = np.array([m['m10'], m['m01']]) / m['m00'] / 100; s = np.sqrt(area); p = (q - c) / s; p = np.r_[p, p[:1]]
-    l = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; t = np.linspace(0, l[-1], K, endpoint=False); pts = np.c_[np.interp(t, l, p[:, 0]), np.interp(t, l, p[:, 1])]; reach = np.abs(pts).max()
-    if reach > REACH: return None                    # far too long and thin
-    w, h = cv2.minAreaRect((q * 100).astype('f4'))[1]; plain = max(w, h) / max(min(w, h), 1) if area * 1e4 / max(w * h, 1) > .95 else 0
-    pts = np.round(pts / reach * 127).astype('i1'); x, y = pts.astype(float).T; own = 127 / np.sqrt(max(1, abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2))
-    if own > REACH: return None                      # the page works out the scale from the stored points, so check that one too
-    return pts, lon0 + c[0] / k / cos, lat0 - c[1] / k, s, l[-1], reach, plain
+POINTS = 48
+OUTLINES_ON_SITE = 300_000
 
-unquote = lambda s: re.sub(r'\\(.)', r'\1', re.sub(r'^"|"(@[\w-]+)?$', '', s)).strip()
-def biggest_ring(wkt):
-    rings = [r for r in re.findall(r'\(\(([^()]+)\)', wkt)]       # outer rings only: the ones right after a double bracket
-    return max((np.array(re.split('[ ,]+', r.strip()), float).reshape(-1, 2) for r in rings), key=lambda a: abs(np.dot(a[:-1, 0] - a[0, 0], a[1:, 1] - a[0, 1]) - np.dot(a[1:, 0] - a[0, 0], a[:-1, 1] - a[0, 1])), default=None)
+KINDS = ['building', 'swimming_pool', 'bunker', 'park', 'castle']  # in the order of src/lib/kinds.ts
+WORLDWIDE = ['castle', 'famous', 'bunker']  # one download each; "famous" holds buildings with a Wikipedia page
+LINES_PER_JOB = 4000
+
+SMALLEST_AREA, LARGEST_AREA = 6, 5e7  # square metres
+FURTHEST_REACH = 3.15  # for an outline with an area of 1; anything beyond it is far too long and thin
+RECTANGLES_KEPT = 150  # of each set, since one rectangle looks much like another
+FURTHEST_TOWN = 80  # kilometres
+
+METRES_PER_DEGREE = 111_320
+EARTH_RADIUS = 6371  # kilometres
+
+
+class Outline(NamedTuple):
+    points: np.ndarray  # whole numbers from -127 to 127
+    longitude: float
+    latitude: float
+    size: float  # the square root of the area, in metres
+    reach: float  # what 127 stands for, for an area of 1
+    rectangle: float  # length divided by width if it is nearly a rectangle, otherwise 0
+
+
+class Place(NamedTuple):
+    source: str  # one of WORLDWIDE or KINDS
+    osm: int  # OpenStreetMap number, negative for a relation
+    name: str
+    wikipedia: str
+    outline: Outline
+
+    @property
+    def kind(self):
+        return 'building' if self.source == 'famous' else self.source
+
+
+def main(folder):
+    useful = {int(number) for number in read_text('raw/useful.txt.gz').split()}
+    worldwide = read_worldwide(folder)
+    sets = [
+        list(worldwide['castle'].values()),
+        list(worldwide['famous'].values()),
+        *read_sample(),
+        list(worldwide['bunker'].values()),
+    ]
+    places, alike = drop_repeats(sets)
+    chosen = choose(places, alike, useful)
+    print(f'{len(places)} outlines after dropping repeats and plain rectangles, {len(chosen)} kept')
+    write_files(chosen, nearest_towns(folder, chosen))
+
+
+# Reading
+
+
+def read_worldwide(folder):
+    """The places in each download, by OpenStreetMap number."""
+    places = {source: {} for source in WORLDWIDE}
+    with ProcessPoolExecutor(8) as pool:
+        for batch in pool.map(read_lines, split_into_jobs(folder)):
+            for place in batch:
+                places[place.source].setdefault(place.osm, place)
+    return places
+
+
+def split_into_jobs(folder):
+    for source in WORLDWIDE:
+        with gzip.open(folder / f'{source}.tsv.gz', 'rt', encoding='utf-8') as file:
+            columns = next(file).rstrip('\n').split('\t')
+            lines = []
+            for line in file:
+                lines.append(line)
+                if len(lines) == LINES_PER_JOB:
+                    yield source, columns, lines
+                    lines = []
+            if lines:
+                yield source, columns, lines
+
+
 def read_lines(job):
-    kind, head, lines = job; out = []
+    source, columns, lines = job
+    places = []
     for line in lines:
-        v = dict(zip(head, line.rstrip('\n').split('\t')))
-        if 'POLYGON' not in v.get('?g', ''): continue
-        ring = biggest_ring(v['?g']); o = ring is not None and outline(ring)
-        if not o: continue
-        m = re.search(r'/(way|relation)/(\d+)', v['?s'])
-        if m: out.append((kind, int(m[2]) * (1 if m[1] == 'way' else -1), unquote(v.get('?en', '')) or unquote(v.get('?name', '')), unquote(v.get('?w', '')), *o))
-    return out
-def jobs(folder):
-    for kind in ('castle', 'famous', 'bunker'):
-        f = gzip.open(folder / f'{kind}.tsv.gz', 'rt', encoding='utf-8'); head = next(f).rstrip('\n').split('\t'); block = []
-        for line in f:
-            block.append(line)
-            if len(block) == 4000: yield kind, head, block; block = []
-        if block: yield kind, head, block
+        values = dict(zip(columns, line.rstrip('\n').split('\t')))
+        ring = biggest_ring(values.get('?g', ''))
+        outline = make_outline(ring) if ring is not None else None
+        address = re.search(r'/(way|relation)/(\d+)', values['?s'])
+        if outline and address:
+            osm = int(address[2]) if address[1] == 'way' else -int(address[2])
+            name = unquote(values.get('?en', '')) or unquote(values.get('?name', ''))
+            places.append(Place(source, osm, name, unquote(values.get('?w', '')), outline))
+    return places
 
-def rarity(rows):
-    """How many outlines of the same set look alike, for each row. Shapes count as alike when their turn-proof Fourier sizes round to the same values."""
-    p = np.array([r[4] for r in rows], 'f4') * np.array([r[9] for r in rows], 'f4')[:, None, None] / 127; z = p[..., 0] + 1j * p[..., 1]
-    F = np.abs(np.fft.fft(z, axis=1))[:, [1, 47, 2, 46, 3, 45, 4, 44, 5, 43]] / K; swap = F[:, 0] < F[:, 1]; F[swap] = F[swap][:, [1, 0, 3, 2, 5, 4, 7, 6, 9, 8]]
-    _, g, c = np.unique(np.round(F / .12).astype(int), axis=0, return_inverse=True, return_counts=True); return c[g.ravel()]
-def split_plain(rows):
-    plain = sorted((r for r in rows if r[10]), key=lambda r: r[10]); return [r for r in rows if not r[10]] + [plain[i] for i in sorted(set(np.linspace(0, len(plain) - 1, min(PLAIN, len(plain))).astype(int)))] if plain else rows
-def nearest_towns(folder, lon, lat):
-    names, at = [], []
-    for line in list(gzip.open(folder / 'towns.tsv.gz', 'rt', encoding='utf-8'))[1:]:
-        s, name, en, _, g = line.rstrip('\n').split('\t'); m = re.search(r'(-?[\d.]+) (-?[\d.]+)', g)
-        if m: names.append(unquote(en) or unquote(name)); at.append((float(m[1]), float(m[2])))
-    ball = lambda a: np.stack([np.cos(np.radians(a[:, 1])) * np.cos(np.radians(a[:, 0])), np.cos(np.radians(a[:, 1])) * np.sin(np.radians(a[:, 0])), np.sin(np.radians(a[:, 1]))], 1).astype('f4')
-    i, d = cv2.flann_Index(ball(np.array(at)), dict(algorithm=1, trees=4)).knnSearch(ball(np.c_[lon, lat]), 1, params=dict(checks=128)); return [names[a] if e < (80 / 6371) ** 2 else '' for a, e in zip(i[:, 0], d[:, 0])]
+
+def read_sample():
+    """The smaller sets for a few cities, one list for each kind. Bunkers are left out: those are worldwide now."""
+    places = {}
+    for line in read_text('raw/sample.jsonl.gz').splitlines():
+        kind, _, osm, name, ring = json.loads(line)
+        if kind == 'bunker' or kind not in KINDS:
+            continue
+        outline = make_outline(np.array(ring, float))
+        if outline:
+            places[osm] = Place(kind, osm, name, '', outline)
+    return [[place for place in places.values() if place.source == kind] for kind in KINDS]
+
+
+def biggest_ring(geometry):
+    """The outer ring with the largest area in a text such as MULTIPOLYGON(((1 2,3 4,...)))."""
+    if 'POLYGON' not in geometry:
+        return None
+    outer_rings = re.findall(r'\(\(([^()]+)\)', geometry)  # only outer rings follow a double bracket
+    rings = [np.array(re.split('[ ,]+', ring.strip()), float).reshape(-1, 2) for ring in outer_rings]
+
+    def area(ring):
+        x, y = (ring - ring[0]).T
+        return abs(np.dot(x[:-1], y[1:]) - np.dot(x[1:], y[:-1]))
+
+    return max(rings, key=area, default=None)
+
+
+def unquote(text):
+    """The words in a value such as "Château d'If"@fr."""
+    without_quotes = re.sub(r'^"|"(@[\w-]+)?$', '', text)
+    return re.sub(r'\\(.)', r'\1', without_quotes).strip()
+
+
+def read_text(path):
+    with gzip.open(path, 'rt', encoding='utf-8') as file:
+        return file.read()
+
+
+# Outlines
+
+
+def make_outline(ring):
+    """Turns a ring of longitudes and latitudes into an Outline. None if it can't be used."""
+    if len(ring) > 1 and (ring[0] == ring[-1]).all():
+        ring = ring[:-1]
+    if len(ring) < 3:
+        return None
+
+    # From degrees to metres, seen from above: x to the east and y to the south.
+    longitude, latitude = ring.mean(axis=0)
+    narrowing = np.cos(np.radians(latitude))
+    x = (ring[:, 0] - longitude) * narrowing * METRES_PER_DEGREE
+    y = (latitude - ring[:, 1]) * METRES_PER_DEGREE
+    corners = np.c_[x, y]
+    centimetres = (corners * 100).astype('f4')
+
+    moments = cv2.moments(centimetres.reshape(-1, 1, 2))
+    area = abs(moments['m00']) / 1e4
+    if not SMALLEST_AREA <= area < LARGEST_AREA:
+        return None
+    middle = np.array([moments['m10'], moments['m01']]) / moments['m00'] / 100
+    size = np.sqrt(area)
+
+    points = spread_evenly((corners - middle) / size)
+    reach = np.abs(points).max()
+    stored = np.round(points / reach * 127).astype('i1')
+    # The page works out the reach from the stored points, which comes out slightly different, so check both.
+    if max(reach, 127 / np.sqrt(max(1, area_inside(stored)))) > FURTHEST_REACH:
+        return None
+
+    return Outline(
+        points=stored,
+        longitude=longitude + middle[0] / METRES_PER_DEGREE / narrowing,
+        latitude=latitude - middle[1] / METRES_PER_DEGREE,
+        size=size,
+        reach=reach,
+        rectangle=rectangle_proportions(centimetres, area * 1e4),
+    )
+
+
+def spread_evenly(corners):
+    """POINTS points at equal distances along the outline."""
+    closed = np.r_[corners, corners[:1]]
+    travelled = np.r_[0, np.cumsum(np.hypot(*np.diff(closed, axis=0).T))]
+    stops = np.linspace(0, travelled[-1], POINTS, endpoint=False)
+    return np.c_[np.interp(stops, travelled, closed[:, 0]), np.interp(stops, travelled, closed[:, 1])]
+
+
+def area_inside(points):
+    x, y = points.astype(float).T
+    return abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2
+
+
+def rectangle_proportions(corners, area):
+    width, height = cv2.minAreaRect(corners)[1]
+    if area / max(width * height, 1) <= 0.95:
+        return 0
+    return max(width, height) / max(min(width, height), 1)
+
+
+# Choosing
+
+
+def drop_repeats(sets):
+    """Joins the sets, without places that were in an earlier one and without most of the plain rectangles.
+
+    Also returns how many outlines in the same set look like each one.
+    """
+    places, alike, seen = [], [], set()
+    for places_in_set in sets:
+        new = thin_out_rectangles([place for place in places_in_set if place.osm not in seen])
+        seen.update(place.osm for place in places_in_set)
+        if new:
+            places += new
+            alike.append(count_alike(new))
+    return places, np.concatenate(alike)
+
+
+def thin_out_rectangles(places):
+    """Keeps a few rectangles, from square to long, and everything else."""
+    others = [place for place in places if not place.outline.rectangle]
+    rectangles = sorted(
+        (place for place in places if place.outline.rectangle),
+        key=lambda place: place.outline.rectangle,
+    )
+    if not rectangles:
+        return places
+    kept = np.linspace(0, len(rectangles) - 1, min(RECTANGLES_KEPT, len(rectangles))).astype(int)
+    return others + [rectangles[i] for i in sorted(set(kept))]
+
+
+def count_alike(places):
+    """How many outlines look like each one, itself included.
+
+    The sizes of an outline's lowest frequencies say what it looks like whichever way it is turned. Outlines are
+    alike when those sizes round to the same numbers.
+    """
+    points = np.array([place.outline.points for place in places], 'f4')
+    reaches = np.array([place.outline.reach for place in places], 'f4')
+    points = points * reaches[:, None, None] / 127
+    sizes = np.abs(np.fft.fft(points[..., 0] + 1j * points[..., 1], axis=1)) / POINTS
+    lowest = sizes[:, [1, -1, 2, -2, 3, -3, 4, -4, 5, -5]]
+
+    # An outline that goes round the other way has each pair swapped.
+    other_way = lowest[:, 0] < lowest[:, 1]
+    lowest[other_way] = lowest[other_way][:, [1, 0, 3, 2, 5, 4, 7, 6, 9, 8]]
+
+    rounded = np.round(lowest / 0.12).astype(int)
+    _, group, count = np.unique(rounded, axis=0, return_inverse=True, return_counts=True)
+    return count[group.ravel()]
+
+
+def choose(places, alike, useful):
+    """Keeps every useful outline, and fills up at random, where rarer shapes are likelier to stay."""
+    order = np.random.default_rng(1).exponential(size=len(places)) * alike**0.75
+    order[[place.osm in useful for place in places]] = 0
+    return [places[i] for i in np.sort(np.argsort(order)[:OUTLINES_ON_SITE])]
+
+
+# Towns
+
+
+def nearest_towns(folder, places):
+    """The name of the town closest to each place. Empty if there is none nearby."""
+    names, positions = [], []
+    for line in read_text(folder / 'towns.tsv.gz').split('\n')[1:]:
+        if not line:
+            continue
+        _, name, english_name, _, geometry = line.split('\t')
+        position = re.search(r'(-?[\d.]+) (-?[\d.]+)', geometry)
+        if position:
+            names.append(unquote(english_name) or unquote(name))
+            positions.append((float(position[1]), float(position[2])))
+
+    index = cv2.flann_Index(on_globe(np.array(positions)), {'algorithm': 1, 'trees': 4})
+    here = np.array([(place.outline.longitude, place.outline.latitude) for place in places])
+    nearest, squared_distances = index.knnSearch(on_globe(here), 1, params={'checks': 128})
+    limit = (FURTHEST_TOWN / EARTH_RADIUS) ** 2
+    return [
+        names[town] if distance < limit else ''
+        for town, distance in zip(nearest[:, 0], squared_distances[:, 0])
+    ]
+
+
+def on_globe(positions):
+    """Longitudes and latitudes as points on a ball, where straight-line distances work everywhere."""
+    longitude, latitude = np.radians(positions).T
+    x = np.cos(latitude) * np.cos(longitude)
+    y = np.cos(latitude) * np.sin(longitude)
+    return np.stack([x, y, np.sin(latitude)], axis=1).astype('f4')
+
+
+# Writing
+
+
+def write_files(places, towns):
+    names, name_numbers = number_texts([place.name for place in places])
+    wikis, wiki_numbers = number_texts([place.wikipedia for place in places])
+    town_names, town_numbers = number_texts(towns)
+
+    def column(values, number_type):
+        return np.array(list(values), number_type)
+
+    # One column after another. The page reads them in the same order.
+    columns = [
+        column((place.osm for place in places), 'i4'),
+        ten_millionths(place.outline.longitude for place in places),
+        ten_millionths(place.outline.latitude for place in places),
+        column((place.outline.size for place in places), 'f4'),
+        column(name_numbers, 'u4'),
+        column(wiki_numbers, 'u4'),
+        column(town_numbers, 'u2'),
+        column((KINDS.index(place.kind) for place in places), 'u1'),
+        bends(column((place.outline.points for place in places), int)),
+    ]
+    details = {
+        'count': len(places),
+        'points': POINTS,
+        'types': KINDS,
+        'places': town_names,
+        'names': names,
+        'wikis': wikis,
+    }
+    write_zipped('data/shapes.bin', b''.join(column.tobytes() for column in columns))
+    write_zipped(
+        'data/names.bin', json.dumps(details, ensure_ascii=False, separators=(',', ':')).encode()
+    )
+
+
+def number_texts(texts):
+    """Every different text once, and for each of `texts` its number in that list. 0 is no text."""
+    unique = [''] + sorted({text for text in texts if text})
+    numbers = {text: number for number, text in enumerate(unique)}
+    return unique, [numbers[text] for text in texts]
+
+
+def ten_millionths(degrees):
+    return np.round(np.array(list(degrees), 'f8') * 1e7).astype('i4')
+
+
+def bends(points):
+    """Changes of direction, which zip far smaller than positions: every first x, every second x and so on, then y."""
+    steps = np.diff(points, axis=1, prepend=0)
+    changes = np.diff(steps, axis=1, prepend=0) & 255
+    return np.ascontiguousarray(changes.transpose(2, 1, 0).astype('u1'))
+
+
+def write_zipped(path, contents):
+    size = Path(path).write_bytes(gzip.compress(contents, 9, mtime=0))
+    print(f'{path}: {size / 1e6:.1f} MB')
+
 
 if __name__ == '__main__':
-    folder = pathlib.Path(sys.argv[1]); useful = {int(v) for v in gzip.open('raw/useful.txt.gz', 'rt').read().split()}; sets = {k: {} for k in ('castle', 'famous', 'bunker', 'sample')}
-    with ProcessPoolExecutor(8) as pool:
-        for part in pool.map(read_lines, jobs(folder)):
-            for r in part: sets[r[0]].setdefault(r[1], r)
-    for line in gzip.open('raw/sample.jsonl.gz', 'rt', encoding='utf-8'):
-        kind, _, osm, name, g = json.loads(line)
-        if kind != 'bunker' and kind in TYPES and (o := outline(np.array(g, float))): sets['sample'][osm] = (kind, osm, name, '', *o)
-    seen, pool, alike = set(), [], []
-    for k in ('castle', 'famous', 'sample', 'bunker'):
-        fresh = [r for i, r in sets[k].items() if i not in seen]; seen.update(sets[k]); groups = [[r for r in fresh if r[0] == t] for t in TYPES] if k == 'sample' else [fresh]
-        for g in filter(None, groups): good = split_plain(g); pool += good; alike.append(rarity(good))
-    # keep everything on the useful list, then fill up at random with rarer shapes likelier to stay
-    chance = np.random.default_rng(1).exponential(size=len(pool)) * np.concatenate(alike) ** .75; chance[[r[1] in useful for r in pool]] = 0; rows = [pool[i] for i in np.sort(np.argsort(chance)[:TOTAL])]
-    print(f'{len(pool)} outlines after dropping plain rectangles, {len(rows)} kept, {int((chance == 0).sum())} of them from the useful list;', {k: sum(r[0] == k for r in rows) for k in ('castle', 'famous', *TYPES[:4])})
-    town = nearest_towns(folder, np.array([r[5] for r in rows]), np.array([r[6] for r in rows])); index = lambda v: (lambda u: (u, {s: i for i, s in enumerate(u)}))([''] + sorted({s for s in v if s}))
-    (names, ni), (places, pi), (wikis, wi) = index([r[2] for r in rows]), index(town), index([r[3] for r in rows]); kind = {'famous': 'building'}
-    col = lambda f, t: np.array([f(r) for r in rows], t)
-    P = col(lambda r: r[4], 'i1').astype(int); bends = np.diff(np.diff(P, axis=1, prepend=0), axis=1, prepend=0) & 255        # changes of direction zip far smaller than points
-    cols = [col(lambda r: r[1], 'i4'), np.round(col(lambda r: r[5], 'f8') * 1e7).astype('i4'), np.round(col(lambda r: r[6], 'f8') * 1e7).astype('i4'), col(lambda r: r[7], 'f4'),
-            col(lambda r: ni[r[2]], 'u4'), col(lambda r: wi[r[3]], 'u4'), np.array([pi[t] for t in town], 'u2'), col(lambda r: TYPES.index(kind.get(r[0], r[0])), 'u1'), np.ascontiguousarray(bends.transpose(2, 1, 0).astype('u1'))]
-    assert len(places) < 65536 and max(abs(r[1]) for r in rows) < 2 ** 31; pack = lambda name, data: pathlib.Path('data', name).write_bytes(gzip.compress(data, 9, mtime=0)) / 1e6
-    a = pack('shapes.bin', b''.join(c.tobytes() for c in cols)); b = pack('names.bin', json.dumps(dict(count=len(rows), points=K, types=TYPES, places=places, names=names, wikis=wikis), ensure_ascii=False, separators=(',', ':')).encode())
-    print(len(rows), 'outlines on the site;', f'{a:.1f} MB of shapes, {b:.1f} MB of names; {len(places)} towns')
+    main(Path(sys.argv[1]))

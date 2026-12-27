@@ -1,0 +1,5 @@
+build/
+.svelte-kit/
+bun.lock
+data/
+raw/
